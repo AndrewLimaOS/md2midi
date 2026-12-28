@@ -120,7 +120,7 @@ bank. With `--instrumentos-exatos`, MD2MIDI also writes a
 
 ```sh
 python3 md2midi.py song.s -o song.mid --instrumentos-exatos
-# -> song.mid + song-exatos.sf2 + song-patches/*.opm
+# -> song.mid + song-exatos.sf2 + song-gm.mid + song-patches/*.opm
 fluidsynth song-exatos.sf2 song.mid   # original FM patches
 ```
 
@@ -130,17 +130,18 @@ fluidsynth song-exatos.sf2 song.mid   # original FM patches
   looped when the patch sustains). PSG square/noise and drums go
   in too (original DAC samples when extractable from the source,
   synthesized and declared otherwise).
-- The MIDI selects each voice by **bank = original voice,
-  program = the voice's correct GM program**, with a program
-  change whenever the voice changes. On a plain GM synth (which
-  ignores banks) it sounds with the right GM instrument per
-  voice; with the SF2 it sounds with the original patch.
+- The SF2 presets are **sequential in bank 0 (program 0, 1, 2,
+  ...)**, one per voice, and the exact MIDI selects them with a
+  program change whenever the voice changes — the scheme every
+  player/DAW selects when loading an SF2. A separate **`-gm.mid`**
+  carries the correct GM program per voice for plain GM synths
+  without the SF2.
 - GM program per voice is decided by channel function + patch
   signature, with a table of known SMPS voices validated channel
   by channel against VGM reference (e.g. Green Hill/Emerald Hill
   trumpet, synth bass, electric piano, strings, brass).
 - `.opm` files carry the raw patch per voice for Furnace/OPM
-  editors; `indice.json` maps bank/program to patch parameters.
+  editors; `indice.json` maps SF2 program + GM program to patch parameters.
 
 ## How each input is read
 
@@ -202,9 +203,10 @@ and the `.mid` MD2MIDI recovered from it, with its audit.
 
 ## Honest limits
 
-- Exact FM timbre does not fit in GM alone: without the SF2, each
-  voice plays its correct GM program; with `--instrumentos-exatos`
-  the SF2 renders the original patch (multisampled per octave;
+- Exact FM timbre does not fit in GM alone: without the SF2, use
+  the `-gm.mid` (correct GM program per voice); with
+  `--instrumentos-exatos` the SF2 renders the original patch
+  (multisampled per octave;
   long envelopes and pitch bend are sample approximations).
 - DualPCM mixes two PCM channels into one DAC: in `.vgm` the
   kick/snare split is a waveform heuristic (toms may merge into
@@ -341,7 +343,7 @@ um **SoundFont `.sf2`** e patches editáveis **`.opm`**:
 
 ```sh
 python3 md2midi.py musica.s -o musica.mid --instrumentos-exatos
-# -> musica.mid + musica-exatos.sf2 + musica-patches/*.opm
+# -> musica.mid + musica-exatos.sf2 + musica-gm.mid + musica-patches/*.opm
 fluidsynth musica-exatos.sf2 musica.mid   # patches FM originais
 ```
 
@@ -351,18 +353,19 @@ fluidsynth musica-exatos.sf2 musica.mid   # patches FM originais
   loop quando o patch sustenta). PSG quadrada/noise e bateria
   entram também (samples DAC originais quando extraíveis da
   fonte; sintetizados e declarados quando não).
-- O MIDI seleciona cada voz por **banco = voz original,
-  programa = programa GM certo da voz**, com troca de programa
-  quando a voz muda. Num sintetizador GM comum (que ignora
-  banco) soa o instrumento GM certo por voz; com o SF2 soa o
-  patch original.
+- Os presets do SF2 são **sequenciais em banco 0 (programa 0,
+  1, 2, ...)**, um por voz, e o MIDI exato os seleciona com
+  troca de programa quando a voz muda — o esquema que qualquer
+  player/DAW seleciona ao carregar um SF2. Um **`-gm.mid`**
+  separado carrega o programa GM certo por voz para
+  sintetizador GM comum sem o SF2.
 - O programa GM por voz é decidido pela função do canal +
   assinatura do patch, com tabela de vozes SMPS conhecidas
   validadas canal a canal contra a referência VGM (ex.: trompete,
   baixo synth, piano elétrico, cordas e metais de Green
   Hill/Emerald Hill).
 - Os `.opm` carregam o patch cru por voz para editores
-  Furnace/OPM; o `indice.json` mapeia banco/programa aos
+  Furnace/OPM; o `indice.json` mapeia programa SF2 + programa GM aos
   parâmetros do patch.
 
 ## Como cada entrada é lida

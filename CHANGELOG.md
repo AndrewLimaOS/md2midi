@@ -6,6 +6,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [Português abaixo](#português).
 
+## [0.5.0] - 2026-12-28
+
+### Fixed
+
+- **Exact-instrument SF2 sounded nothing like the original.**
+  Root causes, all verified against VGM reference (Green Hill /
+  Emerald Hill, solo channels):
+  - **Operator order was scrambled** in SMPS voices: raw voice
+    groups are OP1..OP4 in the Sonic 1 source (macros emit them
+    straight) and OP1,OP3,OP2,OP4 in Sonic 2 raw data, while
+    SMPS2ASM macro arguments list operators in reverse chip
+    order. Patches now match the chip registers in the VGM
+    (e.g. Green Hill bass carrier is OP4, multiplier 0).
+  - **Multiplier 0 rendered as frequency 0** instead of 0.5x:
+    every carrier with MUL=0 (bass, trumpet, ...) was frozen.
+  - **FM modulation depth** was 1.9 rad (near-pure sine); now
+    10 rad at TL=0, calibrated on isolated VGM notes, with
+    2x oversampling + decimation against aliasing, bandlimited
+    PSG square, attack/rate-scaling/release (RR) envelope
+    calibration and loop crossfade.
+  - **Preset selection**: bank = voice / program = GM fell back
+    to wrong or generic presets in most players. SF2 presets
+    are now sequential in bank 0 (program 0, 1, 2, ...), the
+    exact MIDI points at them, and a separate `-gm.mid` carries
+    the correct GM program per voice.
+  - **Levels**: per-preset peak normalization destroyed the
+    balance between voices and the SF2 default velocity/volume
+    attenuation buried the render ~20 dB. Fixed gain preserving
+    carrier TL, modulators replacing the defaults (velocity
+    200 cB, CC7 400 cB), PSG volume envelope, bass/PSG/DAC
+    balance calibrated on solo channels vs VGM.
+  - Multisample roots now cover only each voice's used pitch
+    range; sample rate 32 kHz.
+
 ## [0.4.0] - 2026-12-28
 
 ### Added
@@ -34,6 +68,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   symbol/macro definitions from `INCLUDE` libraries, Sonic 1
   tempo formula detection, and parameterless `$F9` pan command
   no longer stop the channel.
+
+## [0.5.0] - 2026-12-28
+
+### Corrigido
+
+- **O SF2 de instrumentos exatos não soava como o original.**
+  Causas raiz, todas conferidas contra a referência VGM
+  (Green Hill / Emerald Hill, canais solo):
+  - **Ordem de operadores embaralhada** nas vozes SMPS: os
+    grupos crus são OP1..OP4 no fonte Sonic 1 (macros emitem
+    reto) e OP1,OP3,OP2,OP4 no dado cru Sonic 2, enquanto os
+    argumentos das macros SMPS2ASM listam os operadores na
+    ordem reversa do chip. Os patches agora batem com os
+    registradores do chip no VGM (ex.: o carrier do baixo de
+    Green Hill é o OP4, multiplicador 0).
+  - **Multiplicador 0 renderizava frequência 0** em vez de
+    0,5x: todo carrier com MUL=0 (baixo, trompete, ...)
+    ficava congelado.
+  - **Profundidade de modulação FM** era 1,9 rad (quase seno
+    puro); agora 10 rad no TL=0, calibrada em notas isoladas
+    do VGM, com oversampling 2x + decimação contra aliasing,
+    quadrada PSG bandlimited, envelope calibrado
+    (ataque/rate scaling/release por RR) e crossfade de loop.
+  - **Seleção de preset**: banco = voz / programa = GM caía em
+    preset errado ou genérico na maioria dos players. Os
+    presets do SF2 agora são sequenciais em banco 0 (programa
+    0, 1, 2, ...), o MIDI exato aponta para eles e um
+    `-gm.mid` separado carrega o programa GM certo por voz.
+  - **Níveis**: normalizar cada preset pelo pico destruía o
+    balanço entre vozes e a atenuação padrão de
+    velocidade/volume do SF2 enterrava o render ~20 dB. Ganho
+    fixo preservando o TL dos carriers, moduladores
+    substituindo os padrão (velocidade 200 cB, CC7 400 cB),
+    envelope de volume no PSG, balanço baixo/PSG/DAC calibrado
+    em canais solo contra o VGM.
+  - Raízes do multisample agora cobrem só a faixa de pitch
+    usada por cada voz; taxa de amostragem 32 kHz.
 
 ## [0.4.0] - 2026-12-28
 

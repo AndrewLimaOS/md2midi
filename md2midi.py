@@ -6,7 +6,8 @@ MD2MIDI — o inverso do MID2MD.
 Lê música de Mega Drive / Sega Genesis (.fur do Furnace com
 YM2612 DualPCM ou clássico + SN76489, .vgm/.vgz com YM2612 +
 SN76489 incluindo DualPCM, .bin SMPS do Sonic 1 e
-.asm SMPS2ASM do Sonic 1 e do Sonic 2) e devolve um
+.asm SMPS2ASM do Sonic 1 e do Sonic 2 e .s fonte
+SMPS original da era Sonic 1/2) e devolve um
 .mid formato 1, uma trilha por canal, com a mesma preocupação
 instrumental e distributiva do MID2MD:
 
@@ -125,7 +126,25 @@ def _distancia_patch(a, b):
 
 def familia_do_patch(patch):
     """Patch FM -> (família, distância, confiança 0..1)."""
-    dists = sorted((_distancia_patch(patch, p), fam)
+    alg, fb, ops = patch
+    def _penalidade(fam):
+        # Famílias genéricas só vencem com a assinatura real:
+        # distorção FM é algoritmo em cadeia + feedback alto +
+        # modulador forte; sem isso, o template casava com
+        # qualquer voz sustentada (baixo/trompete virando
+        # guitarra distorção no Sonic).
+        if fam == 'dist' and not (alg <= 2 and fb >= 5):
+            return 30.0
+        if fam == 'fx_synth' and alg < 5:
+            return 18.0
+        if fam == 'kick_fm':
+            carriers = CARRIERS.get(alg, (3,))
+            perc = any(ops[i][4] >= 18 and ops[i][6] >= 12
+                       for i in carriers)
+            return 0.0 if perc else 25.0
+        return 0.0
+    dists = sorted((_distancia_patch(patch, p) + _penalidade(fam),
+                    fam)
                    for fam, p in PATCHES_MID2MD.items())
     melhor, fam = dists[0]
     segunda = dists[1][0]
@@ -221,14 +240,24 @@ def classificar(canais, duracao_beats):
         return
     # baixo: menor pitch médio entre canais com fundamento
     candidatos_baixo = [c for c in melodicos
-                        if c['stats']['pitch_medio'] <= 55]
+                        if c['stats']['pitch_medio'] <= 58]
     baixo = None
     if candidatos_baixo:
-        baixo = min(candidatos_baixo,
-                    key=lambda c: c['stats']['pitch_medio'])
+        # fundamento: grave, denso, presente e curto vence o
+        # acorde grave esparso (GHZ: FM2 baixo pitch 50 denso
+        # ganha do FM4 acorde pitch 44 esparso, como no VGM)
+        def fundamento(c):
+            st = c['stats']
+            return (-st['pitch_medio'] + st['densidade'] * 8.0
+                    + st['velocity_media'] / 4.0
+                    - st['duracao_media'] * 4.0
+                    - (6.0 if c['tipo'] == 'psg' else 0.0))
+        baixo = max(candidatos_baixo, key=fundamento)
         baixo['funcao'] = 'baixo'
-        baixo['motivo'] = ('registro mais grave (pitch médio %.0f)'
-                           % baixo['stats']['pitch_medio'])
+        baixo['motivo'] = ('fundamento grave/denso/presente '
+                           '(pitch médio %.0f, %.1f notas/beat)'
+                           % (baixo['stats']['pitch_medio'],
+                              baixo['stats']['densidade']))
     # melodia: notabilidade = registro + sustentação + família lead
     leadness = {'lead': 1.0, 'clarinete': 0.85, 'flauta': 0.9,
                 'sax': 0.9, 'reed': 0.9, 'trompete': 0.85,
@@ -278,6 +307,125 @@ def classificar(canais, duracao_beats):
         else:
             c['funcao'] = 'harmonia'
             c['motivo'] = 'sustentação/preenchimento harmônico'
+
+
+
+
+def _features_patch(patch):
+    """Assinatura audível do patch: brilho, sustentação, ataque."""
+    if not patch:
+        return dict(brilho=0.5, sustenta=0.5, percussivo=0.5,
+                    alg=4, fb=0, carriers=2)
+    alg, fb, ops = patch
+    carriers = CARRIERS.get(alg, (3,))
+    mods = [ops[i] for i in range(4) if i not in carriers]
+    # TL de modulador baixo = modulação forte = brilho
+    brilho = 1.0 - min(1.0, (min(o[2] for o in mods) if mods
+                             else 60) / 70.0)
+    # SL baixo = sustain alto; DR alto + SL alto = percussivo
+    sustenta = 1.0 - (sum(ops[i][6] for i in carriers)
+                      / len(carriers)) / 15.0
+    percussivo = min(1.0, (sum(ops[i][4] for i in carriers)
+                           / len(carriers)) / 24.0
+                     * (1.0 - sustenta + 0.4))
+    return dict(brilho=round(brilho, 2),
+                sustenta=round(sustenta, 2),
+                percussivo=round(percussivo, 2),
+                alg=alg, fb=fb, carriers=len(carriers))
+
+
+def ajustar_instrumento(canal):
+    """Função manda no instrumento (referência: distribuição VGM).
+
+    A distância de patch sozinha casava baixo e trompete com
+    guitarra distorção. Agora: baixo é sempre família de baixo;
+    melodia brilhante sustentada é trompete/metais; harmonia
+    sustentada é cordas/metais suaves/órgão; rítmica curta é
+    muted/epiano; PSG quadrada é lead square na oitava real.
+    Distorção só com assinatura real (alg em cadeia + feedback).
+    """
+    if canal.get('bateria'):
+        return
+    if (canal.get('confianca') or 0) >= 0.9:
+        return  # patch exato conhecido (ex.: .fur do MID2MD)
+    funcao = canal.get('funcao')
+    fam = canal.get('familia')
+    f = _features_patch(canal.get('patch'))
+    st = canal.get('stats') or {}
+    pitch = st.get('pitch_medio', 64)
+    antigo = canal.get('programa')
+    novo, familia, motivo = antigo, fam, None
+    if canal['tipo'] == 'psg':
+        if funcao == 'baixo':
+            novo, familia = 38, 'baixo_synth'
+            motivo = 'PSG de fundamento vira baixo synth GM'
+        else:
+            novo, familia = 80, 'lead'
+            motivo = ('PSG quadrada vira lead square GM na '
+                      'oitava real do VGM')
+    elif funcao == 'baixo':
+        if f['percussivo'] >= 0.55:
+            novo, familia = 36, 'baixo_slap'
+            motivo = 'baixo percussivo/slap (envelope curto)'
+        elif f['alg'] <= 3 and f['sustenta'] >= 0.5:
+            novo, familia = 38, 'baixo_synth'
+            motivo = 'baixo synth sustentado (alg em cadeia)'
+        else:
+            novo, familia = 33, 'baixo_eletrico'
+            motivo = 'baixo elétrico de fundamento'
+    elif funcao == 'melodia':
+        if f['brilho'] >= 0.55 and f['sustenta'] >= 0.35:
+            if f['carriers'] >= 3:
+                novo, familia = 61, 'brass'
+                motivo = 'melodia brilhante multicamadas: metais'
+            else:
+                novo, familia = 56, 'trompete'
+                motivo = 'melodia brilhante sustentada: trompete'
+        elif fam in ('flauta', 'reed', 'clarinete') and pitch >= 65:
+            novo, familia = 56, 'trompete'
+            motivo = ('melodia aguda de sopro FM: trompete '
+                      '(flauta só com patch suave de verdade)')
+        elif fam in ('dist', 'fx_synth', 'kick_fm') or not fam:
+            novo, familia = 81, 'lead_soft'
+            motivo = 'melodia synth sem assinatura de distorção'
+    elif funcao in ('contramelodia', 'harmonia'):
+        if pitch >= 68 and f['sustenta'] >= 0.35:
+            if f['brilho'] >= 0.75 and f['carriers'] >= 2:
+                novo, familia = 61, 'brass'
+                motivo = 'linha alta brilhante: seção de metais'
+            else:
+                novo, familia = 48, 'cordas_ensemble'
+                motivo = 'linha alta sustentada: cordas ensemble'
+        elif fam in ('dist', 'fx_synth', 'kick_fm') or (
+                pitch < 64 and fam in ('lead', 'lead_soft')):
+            if f['percussivo'] >= 0.55 or pitch < 64:
+                novo, familia = 4, 'epiano'
+                motivo = 'harmonia de acordes: piano elétrico'
+            elif f['sustenta'] >= 0.6:
+                novo, familia = 16, 'orgao_hammond'
+                motivo = 'harmonia sustentada grave: órgão'
+            else:
+                novo, familia = 48, 'cordas_ensemble'
+                motivo = 'harmonia sustentada: cordas ensemble'
+    elif funcao in ('ritmica', 'arpejo'):
+        if fam in ('dist', 'fx_synth', 'kick_fm'):
+            if f['percussivo'] >= 0.5:
+                novo, familia = 28, 'muted'
+                motivo = 'rítmica curta percussiva: guitarra muted'
+            else:
+                novo, familia = 4, 'epiano'
+                motivo = 'rítmica/arpejo synth: piano elétrico'
+    if novo is not None and novo != antigo:
+        canal['programa'] = novo
+        canal['familia'] = familia
+        canal['motivo_patch'] = (
+            '%s (função %s; patch alg %d fb %d, brilho %.2f, '
+            'sustentação %.2f; distância apontava %s)'
+            % (motivo, funcao, f['alg'], f['fb'], f['brilho'],
+               f['sustenta'], NOMES_GM[antigo]
+               if antigo is not None else '—'))
+    elif motivo and canal['tipo'] == 'psg':
+        canal['motivo_patch'] = motivo
 
 
 # ------------------------------------------------------------------
@@ -663,6 +811,7 @@ def ler_fur(caminho):
                         % (nome_ins, fam, dist))
                 else:
                     canal['familia'] = fam
+                    canal['patch'] = patch
                     canal['confianca'] = conf
                     canal['motivo_patch'] = (
                         'patch FM casado com a família %s '
@@ -1081,7 +1230,7 @@ def ler_vgm(caminho):
         fam, dist, conf = familia_do_patch(patch)
         canal = dict(nome='FM%d' % (ch + 1), curto='FM%d' % (ch + 1),
                      tipo='fm', notas=converter(fm_notas[ch]),
-                     pan=fm_pan[ch], familia=fam, confianca=conf,
+                     pan=fm_pan[ch], familia=fam, confianca=conf, patch=patch,
                      motivo_patch=('patch dos registradores casado '
                                    'com %s (distância %.1f)'
                                    % (fam, dist)))
@@ -1144,7 +1293,7 @@ def ler_vgm(caminho):
 # divider e tempo principal; depois header por canal (DAC, FM,
 # PSG). Stream: $80 pausa, $81-$DF nota (MIDI = byte-$75),
 # $01-$7F duração acumulada, $E0-$FF flags de coordenação.
-# Voz FM: 25 bytes (fb/alg + grupos na ordem op4,op3,op2,op1).
+# Voz FM: 25 bytes (fb/alg + grupos na ordem op4,op2,op3,op1).
 
 _SMPS_FLAGS = {0xE0: 1, 0xE1: 1, 0xE2: 1, 0xE3: 0, 0xE4: 0,
                0xE5: 1, 0xE6: 1, 0xE7: 0, 0xE8: 1, 0xE9: 1,
@@ -1164,7 +1313,9 @@ def _smps_voz_patch(dados, idx):
         return None
     alg = b[0] & 7
     fb = (b[0] >> 3) & 7
-    ordem = [3, 2, 1, 0]         # arquivo: op4,op3,op2,op1
+    ordem = [3, 1, 2, 0]         # arquivo: op4,op2,op3,op1
+    # (conferido contra as vozes smpsVc* do mesmo dado: op2 e
+    # op3 não são reverso simples op4..op1)
     ops = [None] * 4
     for k, op_idx in enumerate(ordem):
         dt_mul = b[1 + k]
@@ -1267,7 +1418,7 @@ def ler_smps(caminho):
                             pitch=DRUM[tipo_drum], drum=tipo_drum,
                             vel=110, voz=None, pan=pan))
                     else:
-                        pitch = b - 0x75 + h['transp']
+                        pitch = b - 0x75 + h['transp'] + (36 if h['tipo'] == 'psg' else 0)  # PSG SMPS soa 3 oitavas acima do escrito (ref. VGM)
                         vel = _clamp(118 - vol_at * 2.2, 35, 127)
                         if sem_ataque and notas and \
                                 notas[-1]['fim_u'] == cursor:
@@ -1351,6 +1502,7 @@ def ler_smps(caminho):
         if patch:
             fam, dist, conf = familia_do_patch(patch)
             canal['familia'] = fam
+            canal['patch'] = patch
             canal['confianca'] = conf
             canal['motivo_patch'] = ('voz SMPS casada com %s '
                                      '(distância %.1f)' % (fam, dist))
@@ -1425,13 +1577,19 @@ def _asm_num(tok):
     sinal = 1
     if tok.startswith('-'):
         sinal, tok = -1, tok[1:]
-    if tok.startswith('$'):
+    if tok.startswith('$') and not any(c in tok for c in '*+/'):
         try:
             return sinal * int(tok[1:], 16)
         except ValueError:
             return None
     if re.fullmatch(r'\d+', tok):
         return sinal * int(tok)
+    if any(c in tok for c in '*+/'):
+        # expressões simples do disassembly (ex.: $C*2)
+        try:
+            return sinal * _avaliar_expr(tok, {})
+        except ValueError:
+            return None
     return None
 
 
@@ -1464,8 +1622,11 @@ def _parse_asm(texto):
         resto = partes[1] if len(partes) > 1 else ''
         if palavra == 'if':
             # "if FixMusicAndSFXDataBugs" = correção opcional:
-            # fica o dado original (else). "if ...=0": ramo if.
-            pilha_if.append('=0' in resto.replace(' ', ''))
+            # fica o dado original (else). "if ...=0" e
+            # "if ~~FixMusicAndSFXDataBugs" (dupla negação =
+            # dado original, sem else): ramo if ativo.
+            pilha_if.append('=0' in resto.replace(' ', '')
+                            or resto.strip().startswith('~~'))
             continue
         if palavra == 'else':
             if pilha_if:
@@ -1631,7 +1792,7 @@ def _executar_canal_asm(itens, rotulos, inicio, fim, cab, jogo,
                     sem_ataque = True
                     perdas['noattack'] += 1
                 elif tok == 'nMaxPSG':
-                    atual = dict(ini_u=cursor, pitch=81 + transp_at,
+                    atual = dict(ini_u=cursor, pitch=81 + transp_at + 36,
                                  dur=None, vel=_vel_psg(vol_at),
                                  voz=voz, pan=pan,
                                  sem_ataque=sem_ataque)
@@ -1654,7 +1815,8 @@ def _executar_canal_asm(itens, rotulos, inicio, fim, cab, jogo,
                         + _SEMITOM[m.group(1)] \
                         + (1 if m.group(2) == 's'
                            else -1 if m.group(2) == 'b' else 0) \
-                        + transp_at
+                        + transp_at \
+                        + (36 if cab['tipo'] == 'psg' else 0)
                     vel = _vel_psg(vol_at) if cab['tipo'] == 'psg' \
                         else _clamp(118 - vol_at * 2.2, 35, 127)
                     atual = dict(ini_u=cursor, pitch=pitch,
@@ -1773,7 +1935,7 @@ def _frames_por_unidade(jogo, divider, tempo):
     return divider * tempo / float(max(1, tempo - 1))
 
 
-def ler_smps2asm(caminho):
+def ler_smps2asm(caminho, upb_forcado=None):
     texto = open(caminho, encoding='utf-8',
                  errors='replace').read()
     itens, rotulos = _parse_asm(texto)
@@ -1819,27 +1981,42 @@ def ler_smps2asm(caminho):
         fim_dados = rotulos[voz_rotulo]
 
     perdas = Counter()
-    # 1ª passagem (expandir 1x) mede intro/seção de cada canal;
-    # canais com período de loop menor que a seção da música
-    # (ex.: padrão de bateria) são reexecutados expandindo até
-    # o fim da 2ª volta da seção mais longa, senão a segunda
-    # metade ficaria sem aquele canal.
+
+    def executar(cab, perdas_c, expandir_ate_u):
+        if cab['rotulo'] not in rotulos:
+            return None
+        return _executar_canal_asm(itens, rotulos,
+                                   rotulos[cab['rotulo']],
+                                   fim_dados, cab, jogo, divider,
+                                   perdas_c,
+                                   expandir_ate_u=expandir_ate_u)
+
+    brutos = _expandir_canais(cabecalhos, executar, perdas)
+    if not any(res['notas'] for _c, res in brutos):
+        raise ValueError('nenhuma nota no .asm %s' % caminho)
+    return _montar_smps(
+        brutos, vozes, jogo, divider, tempo, n_fm, n_psg,
+        perdas, os.path.splitext(os.path.basename(caminho))[0],
+        upb_forcado=upb_forcado)
+
+
+def _expandir_canais(cabecalhos, executar, perdas):
+    """Duas passagens: mede intro/seção de cada canal expandindo
+    o jump final 1x; depois reexecuta expandindo até o fim da
+    2ª volta da seção modal (intro + loop x2), para canais de
+    período menor (ex.: padrão de bateria) não sumirem na
+    segunda metade. executar(cab, perdas, expandir_ate_u)
+    -> res ou None se o canal não existe."""
     medicoes = []
     for cab in cabecalhos:
-        if cab['rotulo'] not in rotulos:
+        res = executar(cab, Counter(), None)
+        if res is None:
             continue
-        res = _executar_canal_asm(itens, rotulos,
-                                  rotulos[cab['rotulo']],
-                                  fim_dados, cab, jogo, divider,
-                                  Counter())
         if res['loop_point_u'] is not None:
             secao = res['cursor_u'] - res['loop_point_u']
             if secao > 0:
                 medicoes.append((secao,
                                  res['loop_point_u'] - secao))
-    # alvo = intro + 2x a seção modal dos canais (jump
-    # estrutural de um canal não infla a música); canais de
-    # período menor repetem até passar do alvo
     alvo_u = None
     if medicoes:
         secao_ref = Counter(s for s, _i in medicoes) \
@@ -1850,13 +2027,10 @@ def ler_smps2asm(caminho):
     brutos = []
     contadores = Counter()
     for cab in cabecalhos:
-        if cab['rotulo'] not in rotulos:
+        res = executar(cab, perdas, alvo_u)
+        if res is None:
             perdas['canal_sem_rotulo'] += 1
             continue
-        res = _executar_canal_asm(itens, rotulos,
-                                  rotulos[cab['rotulo']],
-                                  fim_dados, cab, jogo, divider,
-                                  perdas, expandir_ate_u=alvo_u)
         if cab['tipo'] != 'dac':
             contadores[cab['tipo']] += 1
             cab['nome'] = '%s%d' % (cab['tipo'].upper(),
@@ -1864,9 +2038,15 @@ def ler_smps2asm(caminho):
         else:
             cab['nome'] = 'DAC'
         brutos.append((cab, res))
-    if not any(res['notas'] for _c, res in brutos):
-        raise ValueError('nenhuma nota no .asm %s' % caminho)
+    return brutos
 
+
+def _montar_smps(brutos, vozes, jogo, divider, tempo,
+                 n_fm, n_psg, perdas, titulo,
+                 formato='smps2asm', rotulo='SMPS2ASM',
+                 driver=None, upb_forcado=None):
+    if driver is None:
+        driver = 'SMPS 68k' if jogo == 1 else 'SMPS Z80'
     # unidades por semínima: grade de semicolcheia dos onsets +
     # loop/compasso alinhados + BPM plausível
     fpu = _frames_por_unidade(jogo, divider, tempo)
@@ -1889,12 +2069,23 @@ def ler_smps2asm(caminho):
                       / len(loops_u)) if loops_u else 0.5
         resto = abs(total_u / (4 * upb)
                     - round(total_u / (4 * upb)))
+        # penalidade de BPM com teto: com delay zerado/inválido
+        # o BPM calculado desaba e não pode arrastar a grade
         score = 2.0 * grade + barra_loop + (0.5 if resto < 0.02
                                             else 0.0) \
-            - 1.2 * abs(math.log2(bpm_c / 135.0))
+            - 1.2 * min(3.0, abs(math.log2(bpm_c / 135.0)))
         if melhor is None or score > melhor[0]:
             melhor = (score, upb, bpm_c, grade)
     _score, upb, bpm, grade = melhor
+    if upb_forcado:
+        # grade ambígua (ex.: delay zerado no fonte): quem
+        # chama declara as unidades/semínima; fica na auditoria
+        upb = upb_forcado
+        bpm = 3600.0 / (upb * fpu)
+        grade = sum(1 for o in onsets
+                    if abs(o / (upb / 4.0)
+                           - round(o / (upb / 4.0))) < 0.01) \
+            / max(1, len(onsets))
 
     # mapa de andamento (SetTempoMod/SetTempoDiv de qualquer
     # canal; primeiro evento de cada posição vence)
@@ -1945,7 +2136,7 @@ def ler_smps2asm(caminho):
             canais.append(dict(
                 nome='DAC bateria', curto='DAC', tipo='pcm',
                 notas=notas, pan=64, bateria=True,
-                motivo='DAC SMPS2ASM Sonic %d: sample nomeado '
+                motivo='DAC ' + rotulo + ' Sonic %d: sample nomeado '
                        '-> bateria GM' % jogo))
             continue
         nome = cab['nome']
@@ -1991,6 +2182,7 @@ def ler_smps2asm(caminho):
         if patch:
             fam, dist, conf = familia_do_patch(patch)
             canal['familia'] = fam
+            canal['patch'] = patch
             canal['confianca'] = conf
             canal['motivo_patch'] = (
                 'voz FM $%02X dominante (de %d usadas) casada '
@@ -2012,12 +2204,13 @@ def ler_smps2asm(caminho):
         canais.append(canal)
 
     fonte = dict(
-        formato='smps2asm', jogo='Sonic %d' % jogo,
-        driver=('SMPS 68k' if jogo == 1 else 'SMPS Z80'),
+        formato=formato, jogo='Sonic %d' % jogo,
+        driver=driver,
         canais_fm=n_fm, canais_psg=n_psg, vozes_fm=len(vozes),
         divider=divider, tempo_principal=tempo,
         frames_por_unidade=round(fpu, 4),
         unidades_por_seminima=upb,
+        unidades_forcadas=bool(upb_forcado),
         grade_semicolcheia=round(grade, 3),
         bpm_estimado=round(bpm, 2),
         bpm_motivo=('frames/unidade do driver Sonic %d a 60 Hz '
@@ -2034,23 +2227,661 @@ def ler_smps2asm(caminho):
         mudancas_de_andamento=[
             dict(beat=round(b, 2), bpm=round(v, 2))
             for b, v in tempos])
-    return dict(titulo=os.path.splitext(
-                    os.path.basename(caminho))[0],
+    return dict(titulo=titulo,
                 bpm=bpm, compasso=(4, 4), canais=canais,
                 duracao_beats=total_u / upb, fonte=fonte,
                 perdas=perdas, tempos=tempos,
                 limites_extra=[
-                    'SMPS2ASM: o loop da música (smpsJump final) '
+                    rotulo + ': o loop da música (jump final) '
                     'foi expandido até intro + loop x2; o loop '
                     'point está na auditoria (fonte.loop).',
-                    'SMPS2ASM: modulação (vibrato), detune fino '
+                    rotulo + ': modulação (vibrato), detune fino '
                     'e envelopes PSG são contados em "perdas"; '
                     'noise PSG sustentado não vira retrigger '
                     'de hi-hat.',
-                    'SMPS2ASM: um programa GM por canal (voz FM '
+                    rotulo + ': um programa GM por canal (voz FM '
                     'dominante); trocas de voz no meio do canal '
                     'não viram troca de programa.',
                 ])
+
+
+
+
+# ------------------------------------------------------------------
+# Entrada .s fonte SMPS original (era Sonic 1/2)
+# ------------------------------------------------------------------
+# Fonte assembly anterior aos disassemblies: header com TDW
+# (ponteiro de voz/canais) + DB (nº FM/PSG, divider, delay) e
+# DEFB bias/volume por canal (ou macros VOICE/FMCH/PSGH da
+# variante antiga), canais em DB com símbolos de nota
+# (CN6/AS5/DF5, NL = pausa), durações simbólicas (L16, LF4,
+# L16_3...) redefinidas por música via EQU, comandos de
+# coordenação nomeados (LRPAN, FEV, CMCALL/CMREPT/CMJUMP + JDW,
+# CMVADD, CMBIAS, CMGATE, TIE, FVR/VRON/VROFF, EV, CMNOIS,
+# TEMPO_CHG, SET_TFLG, CMEND/CMRET), bateria DAC nomeada
+# (B/S/HC/SC/TP1/HT/MT/LT/CO1/HH...) e vozes FM no fim via
+# macros CNF/MD/RSAR/D1R/D2R/RRL/TL ou grupos VDB/rDB de
+# 25 bytes. Macros do próprio arquivo (AUTOBEND e afins) são
+# expandidas com substituição %1..%9; blocos IF 0 ficam fora.
+# Montamos o stream de bytes SMPS (o mesmo que o driver Z80
+# lia) e executamos com a mesma semântica do SMPS2ASM:
+# duração persistente que soma, call/return, loop com
+# contador, jump final expandido (intro + loop x2), pan,
+# alter-volume/pitch acumulativos, note-fill, tie/no-attack.
+# Andamento: fórmula do driver Z80 (divider*256/delay).
+
+def _simbolos_smps_original():
+    sim = {'NL': 0x80, 'ON': 1, 'OFF': 0,
+           'LSET': 0x80, 'RSET': 0x40, 'LRSET': 0xC0,
+           # bateria DAC
+           'B': 0x81, 'S': 0x82, 'HC': 0x83, 'SC': 0x84,
+           'TP1': 0x88, 'TP2': 0x89, 'TP3': 0x8A, 'TP4': 0x8B,
+           'HT': 0x8C, 'MT': 0x8D, 'LT': 0x8E,
+           'CO1': 0x8F, 'CO2': 0x90, 'CO3': 0x91,
+           'HH': 0xC6, 'OH': 0xC6,
+           # comandos de coordenação
+           'LRPAN': 0xE0, 'FDT': 0xE1, 'SET_TFLG': 0xE2,
+           'CMRET': 0xE3, 'ITEM_END': 0xE4, 'CMBASE': 0xE5,
+           'CMVADD': 0xE6, 'CMTAB': 0xE7, 'TIE': 0xE7,
+           'SRE': 0xE7, 'CMGATE': 0xE8, 'CMBIAS': 0xE9,
+           'TEMPO_CHG': 0xEA, 'SNG_BASE': 0xEB, 'PVADD': 0xEC,
+           'FEV': 0xEF, 'FVR': 0xF0, 'VRON': 0xF1,
+           'CMEND': 0xF2, 'CMNOIS': 0xF3, 'VROFF': 0xF4,
+           'EV': 0xF5, 'CMJUMP': 0xF6, 'CMREPT': 0xF7,
+           'CMCALL': 0xF8,
+           # durações padrão (a música pode redefinir via EQU)
+           'L32_3': 1, 'L16_3': 2, 'L16': 3, 'L8_3': 4,
+           'L8': 6, 'L4_3': 8, 'LF8': 9, 'L4': 12,
+           'LF4': 18, 'L2': 24, 'LF2': 36, 'L1': 48,
+           'L83': 8, 'L163': 4}
+    for i in range(8):
+        sim['NOIS%d' % i] = 0xE0 + i
+    # notas: letra + N/S/F + oitava; byte = MIDI + $75
+    for oitava in range(8):
+        for letra, semi in _SEMITOM.items():
+            for sufixo, delta in (('N', 0), ('S', 1), ('F', -1)):
+                midi = (oitava + 1) * 12 + semi + delta
+                sim['%s%s%d' % (letra, sufixo, oitava)] = \
+                    midi + 0x75
+    return sim
+
+
+_TOKEN_EXPR = re.compile(
+    r'\s*(?:(\$[0-9A-Fa-f]+)|(\d[0-9A-Fa-f]*[Hh])|(%[01]+)'
+    r'|(\d+)|([A-Za-z_][\w]*)|(.))')
+
+
+def _avaliar_expr(expr, simbolos):
+    """Expressão do assembler original: decimal, hex com H,
+    binário com %, símbolos, + - * / | & e parênteses."""
+    tokens = []
+    pos = 0
+    expr = expr.strip()
+    while pos < len(expr):
+        m = _TOKEN_EXPR.match(expr, pos)
+        if not m or m.end() == pos:
+            raise ValueError('expressão não entendida: %r' % expr)
+        pos = m.end()
+        dolar, hexv, binv, decv, nome, outro = m.groups()
+        if dolar:
+            tokens.append(('num', int(dolar[1:], 16)))
+        elif hexv:
+            tokens.append(('num', int(hexv[:-1], 16)))
+        elif binv:
+            tokens.append(('num', int(binv[1:], 2)))
+        elif decv:
+            tokens.append(('num', int(decv)))
+        elif nome:
+            chave = nome.upper()
+            if chave not in simbolos and chave in (
+                    'LF16', 'L32', 'LF32') and 'L16' in simbolos:
+                # semicolcheia pontuada / fusa derivadas do L16
+                # vigente (a música pode não definir)
+                base = simbolos['L16']
+                simbolos[chave] = {'LF16': base * 3 // 2,
+                                   'L32': max(1, base // 2),
+                                   'LF32': max(1, base * 3 // 4)
+                                   }[chave]
+            if chave not in simbolos:
+                raise ValueError('símbolo desconhecido no fonte '
+                                 'SMPS original: %s' % nome)
+            tokens.append(('num', simbolos[chave]))
+        elif outro.strip():
+            tokens.append(('op', outro))
+    tokens.append(('op', '$'))
+    idx = [0]
+
+    def olhar():
+        return tokens[idx[0]]
+
+    def consumir(op=None):
+        tok = tokens[idx[0]]
+        if op is None or tok == ('op', op):
+            idx[0] += 1
+            return tok
+        return None
+
+    def primario():
+        tok = consumir()
+        if tok == ('op', '('):
+            valor = soma()
+            if not consumir(')'):
+                raise ValueError('parêntese aberto em %r' % expr)
+            return valor
+        if tok == ('op', '-'):
+            return -primario()
+        if tok == ('op', '+'):
+            return primario()
+        if tok[0] == 'num':
+            return tok[1]
+        raise ValueError('expressão não entendida: %r' % expr)
+
+    def produto():
+        valor = primario()
+        while olhar() in (('op', '*'), ('op', '/')):
+            op = consumir()[1]
+            outro = primario()
+            valor = valor * outro if op == '*' \
+                else int(valor / outro) if outro else 0
+        return valor
+
+    def soma():
+        valor = produto()
+        while olhar() in (('op', '+'), ('op', '-'),
+                          ('op', '|'), ('op', '&')):
+            op = consumir()[1]
+            outro = produto()
+            if op == '+':
+                valor += outro
+            elif op == '-':
+                valor -= outro
+            elif op == '|':
+                valor |= outro
+            else:
+                valor &= outro
+        return valor
+
+    valor = soma()
+    if olhar() != ('op', '$'):
+        raise ValueError('expressão não entendida: %r' % expr)
+    return valor
+
+
+def _montar_fonte_smps_original(texto):
+    """Monta o stream de bytes SMPS do fonte .s original.
+    -> (dados, ponteiros, rotulos): dados é bytearray com os
+    bytes de ponteiro zerados; ponteiros[pos] = nome do rótulo
+    alvo; rotulos[nome maiúsculo] = (pos, nome original)."""
+    simbolos = _simbolos_smps_original()
+    # aliases simples podem ser definidos depois do uso no
+    # fonte (ex.: O equ HC no meio do canal de bateria):
+    # pré-coleta NOME EQU OUTRO_SÍMBOLO conhecido
+    for linha in texto.splitlines():
+        m = re.match(r'^([A-Za-z_][\w]*)\s+(?:EQU|=)\s*'
+                     r'([A-Za-z_][\w]*)\s*(?:;.*)?$',
+                     linha.strip(), re.IGNORECASE)
+        if m and m.group(1).upper() not in simbolos \
+                and m.group(2).upper() in simbolos:
+            simbolos[m.group(1).upper()] = \
+                simbolos[m.group(2).upper()]
+    macros = {}
+    dados = bytearray()
+    ponteiros = {}
+    rotulos = {}
+    alg_atual = [0]
+
+    def emitir(valores):
+        for v in valores:
+            dados.append(v & 0xFF)
+
+    def emitir_ptr(nome):
+        ponteiros[len(dados)] = nome
+        dados.extend(b'\x00\x00')
+
+    def valores(args):
+        return [_avaliar_expr(a, simbolos) for a in args]
+
+    def processar(linha, profundidade=0):
+        if profundidade > 8:
+            raise ValueError('macro recursiva demais no fonte '
+                             'SMPS original')
+        linha = linha.split(';')[0].replace('\x1a', '')
+        linha = re.sub(r'\s+\*.*$', '', linha).rstrip()
+        if not linha.strip() or linha.strip().startswith('*'):
+            return
+        # rótulo com dois-pontos (pode vir comando depois)
+        m = re.match(r'^([A-Za-z_][\w]*):\s*(.*)$', linha)
+        if m and not linha[0].isspace():
+            rotulos[m.group(1).upper()] = (len(dados),
+                                           m.group(1))
+            linha = m.group(2)
+            if not linha.strip():
+                return
+        partes = linha.strip().split(None, 1)
+        palavra = partes[0]
+        resto = partes[1].strip() if len(partes) > 1 else ''
+        chave = palavra.upper()
+        # definição: NOME EQU expr / NOME = expr / NOME equ $
+        if resto and resto.split(None, 1)[0].upper() in (
+                'EQU', '='):
+            expr = resto.split(None, 1)[1].strip() \
+                if len(resto.split(None, 1)) > 1 else ''
+            if expr == '$':
+                rotulos[chave] = (len(dados), palavra)
+            else:
+                simbolos[chave] = _avaliar_expr(expr, simbolos)
+            return
+        if not resto and chave not in macros and \
+                chave not in ('ENDM', 'ENDIF'):
+            # rótulo sozinho na linha
+            rotulos[chave] = (len(dados), palavra)
+            return
+        args = [a.strip() for a in resto.split(',')] if resto \
+            else []
+        if chave in macros:
+            corpo = macros[chave]
+            for corpo_linha in corpo:
+                expandida = corpo_linha
+                for i, arg in enumerate(args, 1):
+                    expandida = expandida.replace(
+                        '%%%d' % i, arg)
+                processar(expandida, profundidade + 1)
+            return
+        if chave == 'INCLUDE':
+            return
+        if chave in ('DB', 'DEFB'):
+            emitir(valores(args))
+        elif chave in ('TDW', 'JDW', 'DW'):
+            emitir_ptr(args[0])
+        elif chave == 'MCALL':
+            emitir([0xF8])
+            emitir_ptr(args[0])
+        elif chave == 'CNF':
+            alg, fb = valores(args[:2])
+            alg_atual[0] = alg & 7
+            emitir([alg + fb * 8])
+        elif chave == 'MD':
+            v = valores(args)
+            emitir([v[1] * 16 + v[0], v[5] * 16 + v[4],
+                    v[3] * 16 + v[2], v[7] * 16 + v[6]])
+        elif chave == 'RSAR':
+            v = valores(args)
+            emitir([v[0] * 64 + v[1], v[4] * 64 + v[5],
+                    v[2] * 64 + v[3], v[6] * 64 + v[7]])
+        elif chave in ('D1R', 'D2R'):
+            v = valores(args)
+            emitir([v[0], v[2], v[1], v[3]])
+        elif chave == 'RRL':
+            v = valores(args)
+            emitir([v[0] + v[1] * 16, v[4] + v[5] * 16,
+                    v[2] + v[3] * 16, v[6] + v[7] * 16])
+        elif chave == 'TL':
+            v = valores(args)
+            alg = alg_atual[0]
+            mascara = {0: (0, 0, 0, 0x80), 1: (0, 0, 0, 0x80),
+                       2: (0, 0, 0, 0x80), 3: (0, 0, 0, 0x80),
+                       4: (0, 0, 0x80, 0x80),
+                       5: (0, 0x80, 0x80, 0x80),
+                       6: (0, 0x80, 0x80, 0x80),
+                       7: (0x80, 0x80, 0x80, 0x80)}[alg]
+            ordem = [v[0], v[2], v[1], v[3]]
+            emitir([ordem[i] | mascara[i] for i in range(4)])
+        elif chave == 'VDB':
+            v = valores(args)
+            emitir([v[0], v[2], v[1], v[3]])
+        elif chave == 'RDB':
+            emitir(valores(args))
+        else:
+            raise ValueError('comando desconhecido no fonte '
+                             'SMPS original: %s' % palavra)
+
+    linhas = texto.splitlines()
+    i = 0
+    pilha_if = []
+    while i < len(linhas):
+        linha = linhas[i]
+        i += 1
+        limpa = linha.split(';')[0].strip()
+        m = re.match(r'^([A-Za-z_][\w]*)\s+MACRO\b', limpa,
+                     re.IGNORECASE)
+        if m:
+            corpo = []
+            while i < len(linhas) and \
+                    linhas[i].split(';')[0].strip().upper() \
+                    != 'ENDM':
+                corpo.append(linhas[i])
+                i += 1
+            i += 1                    # pula o ENDM
+            macros[m.group(1).upper()] = corpo
+            continue
+        m = re.match(r'^IF\s+(.+)$', limpa, re.IGNORECASE)
+        if m:
+            try:
+                ativo = _avaliar_expr(m.group(1), simbolos) != 0
+            except ValueError:
+                ativo = True
+            pilha_if.append(ativo)
+            continue
+        if limpa.upper() == 'ENDIF':
+            if pilha_if:
+                pilha_if.pop()
+            continue
+        if not all(pilha_if):
+            continue
+        processar(linha)
+    return dados, ponteiros, rotulos
+
+
+# ids DAC do driver Sonic 2 (os nomes do fonte original
+# HT/MT/LT/CO* são de uma tabela anterior: $8C é mid tom,
+# $8E floor tom, $8F-$91 claps no driver final)
+_SMPS_ORIG_DAC = {0x81: 'kick', 0x82: 'snare', 0x83: 'clap',
+                  0x84: 'perc', 0x85: 'tom', 0x86: 'tom_alto',
+                  0x87: 'clap', 0x88: 'tom_alto', 0x89: 'tom',
+                  0x8A: 'tom_baixo', 0x8B: 'tom_baixo',
+                  0x8C: 'tom', 0x8D: 'tom_baixo',
+                  0x8E: 'tom_baixo', 0x8F: 'clap',
+                  0x90: 'clap', 0x91: 'clap'}
+
+
+def _executar_canal_bytes(dados, ponteiros, rotulos, inicio,
+                          fim, cab, divider, perdas,
+                          expandir_ate_u=None):
+    """Executa um canal do stream SMPS montado -> mesmo dict
+    de _executar_canal_asm (notas em unidades, loop, pan,
+    tempos)."""
+    notas = []
+    cursor = 0.0
+    pc = inicio
+    pilha = []
+    contadores = {}
+    voz = None
+    pan = 64
+    pan_eventos = [(0.0, 64)]
+    vol_at = cab.get('vol', 0)
+    transp_at = cab.get('transp', 0)
+    fill = 0
+    chan_div = divider
+    last_dur = None
+    atual = None
+    sem_ataque = False
+    expandiu = False
+    loop_point_u = None
+    loop_alvo = None
+    tempos = []
+    noise = False
+    guarda = 0
+
+    def escala():
+        return chan_div / float(divider)
+
+    def finalizar():
+        nonlocal atual, cursor, sem_ataque
+        if atual is None:
+            return
+        dur = atual['dur']
+        if dur is None:
+            dur = last_dur if last_dur is not None else 16
+            if last_dur is None:
+                perdas['duracao_inicial_assumida'] += 1
+        dur_u = dur * escala()
+        atual['fim_cursor_u'] = atual['ini_u'] + dur_u
+        gate = dur
+        if fill and atual['pitch'] is not None \
+                and not atual.get('drum'):
+            gate = min(dur, fill)
+        atual['fim_u'] = atual['ini_u'] + gate * escala()
+        cursor = atual['fim_cursor_u']
+        if atual['pitch'] is not None:
+            if atual.get('sem_ataque') and notas \
+                    and notas[-1]['pitch'] == atual['pitch'] \
+                    and abs(notas[-1]['fim_cursor_u']
+                            - atual['ini_u']) < 1e-6 \
+                    and not atual.get('drum'):
+                notas[-1]['fim_u'] = atual['fim_u']
+                notas[-1]['fim_cursor_u'] = atual['fim_cursor_u']
+                perdas['tie_noattack_fundido'] += 1
+            else:
+                if atual.get('sem_ataque') and notas \
+                        and not atual.get('drum'):
+                    atual['vel'] = _clamp(atual['vel'] * 0.75,
+                                          20, 127)
+                    perdas['legato_noattack'] += 1
+                notas.append(atual)
+        atual = None
+
+    def alvo_ptr(pos):
+        nome = ponteiros.get(pos)
+        if nome is None or nome.upper() not in rotulos:
+            return None, nome
+        return rotulos[nome.upper()][0], nome
+
+    while 0 <= pc < fim and guarda < 3000000:
+        guarda += 1
+        b = dados[pc]
+        pc += 1
+        if b < 0x80:
+            # duração: soma no evento atual e persiste; solta
+            # estende a anterior (tie) ou avança como pausa
+            if atual is not None:
+                atual['dur'] = (atual['dur'] or 0) + b
+                last_dur = b
+            else:
+                last_dur = b
+                if sem_ataque and notas and abs(
+                        notas[-1]['fim_cursor_u']
+                        - cursor) < 1e-6:
+                    notas[-1]['fim_u'] += b * escala()
+                    notas[-1]['fim_cursor_u'] += b * escala()
+                    perdas['tie_noattack_fundido'] += 1
+                cursor += b * escala()
+                sem_ataque = False
+            continue
+        if b < 0xE0:
+            finalizar()
+            if b == 0x80:
+                atual = dict(ini_u=cursor, pitch=None, dur=None)
+            elif cab['tipo'] == 'dac':
+                tipo_drum = _SMPS_ORIG_DAC.get(b, 'perc')
+                if b not in _SMPS_ORIG_DAC:
+                    perdas['dac_desconhecido_%02x' % b] += 1
+                atual = dict(ini_u=cursor,
+                             pitch=DRUM[tipo_drum], dur=None,
+                             vel=112, voz=None, pan=pan,
+                             drum=tipo_drum)
+                sem_ataque = False
+            else:
+                pitch = b - 0x75 + transp_at + (36 if cab['tipo'] == 'psg' else 0)  # idem
+                vel = _vel_psg(vol_at) if cab['tipo'] == 'psg' \
+                    else _clamp(118 - vol_at * 2.2, 35, 127)
+                atual = dict(ini_u=cursor, pitch=pitch,
+                             dur=None, vel=vel, voz=voz,
+                             pan=pan, sem_ataque=sem_ataque)
+                sem_ataque = False
+            continue
+        # comandos de coordenação $E0-$FF
+        finalizar()
+        if b == 0xE0:                       # pan
+            v = dados[pc]
+            pc += 1
+            pan = {0x80: 16, 0x40: 112}.get(v & 0xC0, 64)
+            if pan_eventos[-1][1] != pan:
+                pan_eventos.append((cursor, pan))
+        elif b == 0xE1:                     # detune fino
+            pc += 1
+            perdas['detune_smps_original'] += 1
+        elif b == 0xE2:                     # timing flag
+            pc += 1
+            perdas['timing_flag_smps_original'] += 1
+        elif b == 0xE3:                     # return
+            if not pilha:
+                break
+            pc = pilha.pop()
+        elif b == 0xE4:                     # item end / fade
+            perdas['item_end_smps_original'] += 1
+        elif b == 0xE5:                     # divider do canal
+            chan_div = max(1, dados[pc])
+            pc += 1
+            perdas['chan_tempo_div'] += 1
+        elif b in (0xE6, 0xEC):             # alter volume
+            vol_at += _asm_signed(dados[pc])
+            pc += 1
+        elif b == 0xE7:                     # tie / no attack
+            sem_ataque = True
+            perdas['noattack'] += 1
+        elif b == 0xE8:                     # note fill
+            fill = dados[pc]
+            pc += 1
+        elif b == 0xE9:                     # bias (transpõe)
+            transp_at += _asm_signed(dados[pc])
+            pc += 1
+        elif b == 0xEA:                     # tempo (delay)
+            tempos.append((cursor, 'mod', dados[pc]))
+            pc += 1
+        elif b == 0xEB:                     # divider da música
+            tempos.append((cursor, 'div', dados[pc]))
+            pc += 1
+        elif b == 0xEF:                     # voz FM
+            voz = dados[pc]
+            pc += 1
+        elif b == 0xF0:                     # vibrato
+            pc += 4
+            perdas['modulacao_smps_original'] += 1
+        elif b == 0xF1:
+            perdas['modulacao_smps_original'] += 1
+        elif b == 0xF2:                     # fim do canal
+            break
+        elif b == 0xF3:                     # noise PSG
+            pc += 1
+            noise = True
+            perdas['psg_noise_form'] += 1
+        elif b == 0xF4:
+            perdas['modulacao_smps_original'] += 1
+        elif b == 0xF5:                     # envelope PSG
+            pc += 1
+            perdas['envelope_psg'] += 1
+        elif b == 0xF6:                     # jump (loop)
+            alvo, nome = alvo_ptr(pc)
+            pc += 2
+            if alvo is None:
+                perdas['jump_sem_rotulo'] += 1
+                break
+            if expandir_ate_u is None:
+                if expandiu:
+                    break
+            elif cursor >= expandir_ate_u - 1.01:
+                break
+            if not expandiu:
+                loop_point_u = cursor
+                loop_alvo = nome
+            expandiu = True
+            pc = alvo
+        elif b == 0xF7:                     # loop com contador
+            conta = dados[pc + 1]
+            alvo, _nome = alvo_ptr(pc + 2)
+            pc += 4
+            feitos = contadores.get(pc, 0)
+            if alvo is not None and feitos + 1 < conta:
+                contadores[pc] = feitos + 1
+                pc = alvo
+            else:
+                contadores[pc] = 0
+        elif b == 0xF8:                     # call
+            alvo, _nome = alvo_ptr(pc)
+            pc += 2
+            if alvo is None:
+                perdas['call_sem_rotulo'] += 1
+                break
+            pilha.append(pc)
+            pc = alvo
+        else:
+            perdas['comando_desconhecido_%02x' % b] += 1
+            # parâmetros desconhecidos: para não dessincronizar
+            # o stream, encerra o canal aqui
+            break
+    finalizar()
+    return dict(notas=notas, cursor_u=cursor,
+                loop_point_u=loop_point_u, loop_alvo=loop_alvo,
+                pan_eventos=pan_eventos, tempos=tempos,
+                noise=noise)
+
+
+def ler_smps_original(caminho, upb_forcado=None):
+    texto = open(caminho, encoding='utf-8',
+                 errors='replace').read()
+    dados, ponteiros, rotulos = _montar_fonte_smps_original(
+        texto)
+    if not ponteiros:
+        raise ValueError('não é fonte SMPS original .s '
+                         '(sem TDW/JDW de header/canais)')
+    # header: ponteiro das vozes, DB n_fm/n_psg/divider/delay,
+    # depois ponteiro + bias/volume por canal (PSG: +2)
+    pos_voz = min(ponteiros)
+    nome_voz = ponteiros[pos_voz]
+    if nome_voz.upper() not in rotulos:
+        raise ValueError('rótulo de vozes %s não encontrado'
+                         % nome_voz)
+    fim_dados = rotulos[nome_voz.upper()][0]
+    pos = pos_voz + 2
+    if pos + 4 > len(dados):
+        raise ValueError('header SMPS original curto demais')
+    n_fm, n_psg, divider, tempo = dados[pos:pos + 4]
+    pos += 4
+    if not (1 <= n_fm <= 7 and 0 <= n_psg <= 3
+            and divider >= 1):
+        raise ValueError('header SMPS original não reconhecido '
+                         '(canais FM/PSG ou divider fora do '
+                         'esperado)')
+    cabecalhos = []
+    for i in range(n_fm + n_psg):
+        if pos not in ponteiros:
+            raise ValueError('header SMPS original: canal %d '
+                             'sem ponteiro' % i)
+        nome = ponteiros[pos]
+        transp = _asm_signed(dados[pos + 2])
+        vol = dados[pos + 3]
+        if i == 0:
+            tipo = 'dac'
+        elif i < n_fm:
+            tipo = 'fm'
+        else:
+            tipo = 'psg'
+        cab = dict(tipo=tipo, rotulo=nome, transp=transp,
+                   vol=vol)
+        if tipo == 'psg':
+            cab['envelope'] = dados[pos + 5] \
+                if pos + 5 < len(dados) else None
+            pos += 6
+        else:
+            pos += 4
+        cabecalhos.append(cab)
+    vozes_raw = bytes(dados[fim_dados:])
+    vozes = []
+    for i in range(len(vozes_raw) // 25):
+        patch = _smps_voz_patch(vozes_raw, i)
+        if patch:
+            vozes.append(patch)
+    perdas = Counter()
+    if len(vozes_raw) % 25:
+        perdas['bytes_soltos_apos_vozes'] = len(vozes_raw) % 25
+
+    def executar(cab, perdas_c, expandir_ate_u):
+        if cab['rotulo'].upper() not in rotulos:
+            return None
+        return _executar_canal_bytes(
+            dados, ponteiros, rotulos,
+            rotulos[cab['rotulo'].upper()][0], fim_dados, cab,
+            divider, perdas_c, expandir_ate_u=expandir_ate_u)
+
+    brutos = _expandir_canais(cabecalhos, executar, perdas)
+    if not any(res['notas'] for _c, res in brutos):
+        raise ValueError('nenhuma nota no .s %s' % caminho)
+    return _montar_smps(
+        brutos, vozes, 2, divider, tempo, n_fm, n_psg, perdas,
+        os.path.splitext(os.path.basename(caminho))[0],
+        formato='smps-original', rotulo='SMPS original',
+        driver='SMPS Z80 (fonte original)',
+        upb_forcado=upb_forcado)
 
 
 # ------------------------------------------------------------------
@@ -2058,7 +2889,7 @@ def ler_smps2asm(caminho):
 # ------------------------------------------------------------------
 
 def converter(entrada, saida, titulo=None, bpm_forcado=None,
-              compasso_forcado=None):
+              compasso_forcado=None, unidades_forcadas=None):
     ext = os.path.splitext(entrada)[1].lower()
     if ext == '.fur':
         musica = ler_fur(entrada)
@@ -2067,11 +2898,15 @@ def converter(entrada, saida, titulo=None, bpm_forcado=None,
     elif ext == '.bin':
         musica = ler_smps(entrada)
     elif ext == '.asm':
-        musica = ler_smps2asm(entrada)
+        musica = ler_smps2asm(entrada,
+                              upb_forcado=unidades_forcadas)
+    elif ext == '.s':
+        musica = ler_smps_original(
+            entrada, upb_forcado=unidades_forcadas)
     else:
         raise ValueError('entrada não suportada: %s (use .fur, '
-                         '.vgm, .vgz, .bin SMPS ou .asm '
-                         'SMPS2ASM)' % ext)
+                         '.vgm, .vgz, .bin SMPS, .asm '
+                         'SMPS2ASM ou .s SMPS original)' % ext)
     canais = [c for c in musica['canais'] if c['notas']]
     if not canais:
         raise ValueError('nenhuma nota encontrada em %s' % entrada)
@@ -2079,6 +2914,8 @@ def converter(entrada, saida, titulo=None, bpm_forcado=None,
     compasso = compasso_forcado or musica['compasso']
     titulo = titulo or musica['titulo']
     classificar(canais, musica['duracao_beats'])
+    for c in canais:
+        ajustar_instrumento(c)
     # canais MIDI: melódicos fora do 10, bateria no 10 (uma
     # trilha por canal de origem, como pedido)
     livres = [c for c in range(16) if c != 9]
@@ -2143,14 +2980,16 @@ def main(argv=None):
     ap = argparse.ArgumentParser(
         prog='md2midi',
         description='MD2MIDI: música de Mega Drive (.fur/.vgm/'
-                    '.vgz/.bin SMPS/.asm SMPS2ASM) -> .mid '
+                    '.vgz/.bin SMPS/.asm SMPS2ASM/.s SMPS '
+                    'original) -> .mid '
                     'formato 1, uma '
                     'trilha por canal, com classificação por '
                     'função e instrumento GM mais próximo. '
                     'O inverso do MID2MD.')
     ap.add_argument('entrada',
-                    help='arquivo .fur, .vgm, .vgz, .bin (SMPS) ou '
-                    '.asm (SMPS2ASM Sonic 1/2)')
+                    help='arquivo .fur, .vgm, .vgz, .bin (SMPS), '
+                    '.asm (SMPS2ASM Sonic 1/2) ou .s (fonte '
+                    'SMPS original)')
     ap.add_argument('-o', '--saida', default=None,
                     help='arquivo .mid de saída (padrão: '
                          '<nome>-md2midi.mid ao lado da entrada)')
@@ -2158,6 +2997,11 @@ def main(argv=None):
                     help='título gravado no .mid')
     ap.add_argument('--bpm', type=float, default=None,
                     help='força o andamento em vez do estimado')
+    ap.add_argument('--unidades-por-seminima', type=int,
+                    default=None,
+                    help='força unidades SMPS por semínima '
+                         '(.asm/.s; p/ grade ambígua, ex.: '
+                         'delay zerado no fonte)')
     ap.add_argument('--compasso', default=None,
                     help='força o compasso, ex.: 4/4, 3/4, 6/8')
     ap.add_argument('--sem-auditoria', action='store_true',
@@ -2172,10 +3016,10 @@ def main(argv=None):
         num, den = args.compasso.split('/')
         compasso = (int(num), int(den))
     try:
-        auditoria = converter(args.entrada, saida,
-                              titulo=args.titulo,
-                              bpm_forcado=args.bpm,
-                              compasso_forcado=compasso)
+        auditoria = converter(
+            args.entrada, saida, titulo=args.titulo,
+            bpm_forcado=args.bpm, compasso_forcado=compasso,
+            unidades_forcadas=args.unidades_por_seminima)
     except (ValueError, OSError) as e:
         print('MD2MIDI: %s' % e, file=sys.stderr)
         return 1

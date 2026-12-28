@@ -6,6 +6,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [Português abaixo](#português).
 
+## [0.3.0] - 2026-12-28
+
+### Added
+
+- **Original SMPS source `.s` input** (Sonic 1/2-era source
+  format): header, DAC/FM/PSG channels and FM voices interpreted
+  with the same audit, loop expansion and tempo map as SMPS2ASM.
+
+### Fixed
+
+- **Instrument mapping recalibrated against VGM reference**
+  (user feedback: bass and trumpet came out as distortion
+  guitar, square lead far too low). Function now decides the
+  instrument: bass is always a bass family (electric/synth/slap
+  by envelope), bright sustained melody is trumpet/brass,
+  sustained harmony is strings/brass/organ/electric piano, and
+  distortion guitar requires its real signature (chain
+  algorithm + high feedback). Generic families are penalized in
+  patch distance. Bass classification uses foundation
+  (register + density + presence), not lowest pitch alone.
+- **SMPS PSG octave**: PSG notes sound three octaves above the
+  written pitch (+36 semitones, measured against VGM register
+  logs); square lead now sits in the real register.
+
 ## [0.2.0] - 2026-12-28
 
 ### Added
@@ -72,6 +96,32 @@ Todas as mudanças relevantes do MD2MIDI estão documentadas
 neste arquivo. O formato segue o
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e o
 projeto adere ao [Versionamento Semântico](https://semver.org/spec/v2.0.0.html).
+
+## [0.3.0] - 2026-12-28
+
+### Adicionado
+
+- **Entrada `.s` fonte SMPS original** (formato da era
+  Sonic 1/2): header, canais DAC/FM/PSG e vozes FM interpretados
+  com a mesma auditoria, expansão de loop e mapa de andamento
+  do SMPS2ASM.
+
+### Corrigido
+
+- **Mapeamento instrumental recalibrado contra referência VGM**
+  (feedback do usuário: baixo e trompete saíam como guitarra
+  distorção, square lead grave demais). A função agora decide o
+  instrumento: baixo é sempre família de baixo
+  (elétrico/synth/slap pelo envelope), melodia brilhante
+  sustentada é trompete/metais, harmonia sustentada é
+  cordas/metais/órgão/piano elétrico, e guitarra distorção só
+  com a assinatura real (algoritmo em cadeia + feedback alto).
+  Famílias genéricas são penalizadas na distância de patch. A
+  classificação de baixo usa fundamento (registro + densidade +
+  presença), não só o pitch mais grave.
+- **Oitava do PSG SMPS**: notas PSG soam três oitavas acima do
+  escrito (+36 semitons, medido contra logs de registradores
+  VGM); o lead square agora fica no registro real.
 
 ## [0.2.0] - 2026-12-28
 

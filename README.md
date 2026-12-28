@@ -36,6 +36,60 @@ Author: **Andrew Lima** · License: MIT · Changelog:
 > developed with AI assistance (Muse). The ideas, rules,
 > decisions and final verdict are his.
 
+## Installation
+
+MD2MIDI runs on **Windows, macOS and Linux** with **Python 3**
+only — standard library, nothing else to install.
+
+**1. Install Python 3**
+
+- Windows: download from [python.org](https://www.python.org/downloads/)
+  and tick **"Add python.exe to PATH"** during setup.
+- macOS: download from [python.org](https://www.python.org/downloads/)
+  or `brew install python`.
+- Linux: `sudo apt install python3` (Debian/Ubuntu),
+  `sudo dnf install python3` (Fedora) or
+  `sudo pacman -S python` (Arch).
+
+Check it worked: `python3 --version` (on Windows, `python --version`).
+
+**2. Download MD2MIDI**
+
+```sh
+git clone https://github.com/AndrewLimaOS/md2midi.git
+cd md2midi
+```
+
+No Git? Use the green **Code → Download ZIP** button on GitHub and
+unzip it anywhere.
+
+**3. Run it**
+
+Easiest: drag a `.fur`, `.vgm`, `.vgz` or SMPS `.bin` onto the
+launcher for your system — `MD2MIDI.bat` (Windows),
+`MD2MIDI.command` (macOS) or `md2midi.sh` (Linux). On macOS/Linux,
+if the launcher refuses to run, make it executable once:
+`chmod +x md2midi.sh`.
+
+From the terminal:
+
+```sh
+python3 md2midi.py song.fur
+```
+
+First test with the bundled original example:
+
+```sh
+python3 md2midi.py exemplos/vidro-e-sol-md.fur
+```
+
+**Common problems**
+
+- "python is not recognized" (Windows): reinstall Python with
+  **"Add python.exe to PATH"** ticked, or use the `py` launcher:
+  `py md2midi.py song.fur`.
+- macOS blocks the launcher: right-click → Open, once.
+
 ## Usage
 
 Requires Python 3 (standard library only).
@@ -147,6 +201,60 @@ Autor: **Andrew Lima** · Licença: MIT · Changelog:
 > **Aviso de auxílio de IA**: o MD2MIDI é um projeto de Andrew
 > Lima, desenvolvido com auxílio de IA (Muse). As ideias, regras,
 > decisões e o veredito final são dele.
+
+## Instalação
+
+O MD2MIDI roda em **Windows, macOS e Linux** só com **Python 3**
+— biblioteca padrão, nada mais para instalar.
+
+**1. Instale o Python 3**
+
+- Windows: baixe em [python.org](https://www.python.org/downloads/)
+  e marque **"Add python.exe to PATH"** na instalação.
+- macOS: baixe em [python.org](https://www.python.org/downloads/)
+  ou `brew install python`.
+- Linux: `sudo apt install python3` (Debian/Ubuntu),
+  `sudo dnf install python3` (Fedora) ou
+  `sudo pacman -S python` (Arch).
+
+Confira: `python3 --version` (no Windows, `python --version`).
+
+**2. Baixe o MD2MIDI**
+
+```sh
+git clone https://github.com/AndrewLimaOS/md2midi.git
+cd md2midi
+```
+
+Sem Git? Use o botão verde **Code → Download ZIP** no GitHub e
+descompacte onde quiser.
+
+**3. Rode**
+
+Mais fácil: arraste um `.fur`, `.vgm`, `.vgz` ou `.bin` SMPS para
+o lançador do seu sistema — `MD2MIDI.bat` (Windows),
+`MD2MIDI.command` (macOS) ou `md2midi.sh` (Linux). No macOS/Linux,
+se o lançador não rodar, torne executável uma vez:
+`chmod +x md2midi.sh`.
+
+Pelo terminal:
+
+```sh
+python3 md2midi.py musica.fur
+```
+
+Primeiro teste com o exemplo original incluído:
+
+```sh
+python3 md2midi.py exemplos/vidro-e-sol-md.fur
+```
+
+**Problemas comuns**
+
+- "python não é reconhecido" (Windows): reinstale o Python com
+  **"Add python.exe to PATH"** marcado, ou use o lançador `py`:
+  `py md2midi.py musica.fur`.
+- macOS bloqueia o lançador: clique com botão direito → Abrir, uma vez.
 
 ## Uso
 

@@ -5,7 +5,8 @@ MD2MIDI — o inverso do MID2MD.
 
 Lê música de Mega Drive / Sega Genesis (.fur do Furnace com
 YM2612 DualPCM ou clássico + SN76489, .vgm/.vgz com YM2612 +
-SN76489 incluindo DualPCM, e .bin SMPS do Sonic 1) e devolve um
+SN76489 incluindo DualPCM, .bin SMPS do Sonic 1 e
+.asm SMPS2ASM do Sonic 1 e do Sonic 2) e devolve um
 .mid formato 1, uma trilha por canal, com a mesma preocupação
 instrumental e distributiva do MID2MD:
 
@@ -310,7 +311,8 @@ def _meta(tipo, payload):
     return bytes([0xFF, tipo]) + _vlq(len(payload)) + payload
 
 
-def escrever_midi(caminho, titulo, bpm, compasso, canais):
+def escrever_midi(caminho, titulo, bpm, compasso, canais,
+                  tempos=None):
     """canais já classificados, com programa/canal_midi/notas."""
     num, den = compasso
     micros = int(round(60_000_000 / bpm))
@@ -322,6 +324,11 @@ def escrever_midi(caminho, titulo, bpm, compasso, canais):
         (0, 3, _meta(0x01, ('Arranjo Mega Drive -> MIDI pelo '
                             'MD2MIDI (Andrew Lima).').encode())),
     ]
+    for beat, bpm_ev in (tempos or []):
+        micros_ev = int(round(60_000_000 / bpm_ev))
+        condutor.append((int(round(beat * PPQ)), 1,
+                         _meta(0x51,
+                               struct.pack('>I', micros_ev)[1:])))
     tracks = [_track(condutor)]
     for c in canais:
         ch = c['canal_midi']
@@ -334,6 +341,10 @@ def escrever_midi(caminho, titulo, bpm, compasso, canais):
                                 _clamp(c.get('volume', 100), 0, 127)])))
         ev.append((0, 3, bytes([0xB0 | ch, 10,
                                 _clamp(c.get('pan', 64), 0, 127)])))
+        for beat_pan, pan_ev in c.get('pan_eventos', [])[1:]:
+            ev.append((int(round(beat_pan * PPQ)), 3,
+                       bytes([0xB0 | ch, 10,
+                              _clamp(pan_ev, 0, 127)])))
         for n in c['notas']:
             ini = int(round(n['ini'] * PPQ))
             fim = max(ini + 30, int(round(n['fim'] * PPQ)))
@@ -1369,6 +1380,679 @@ def ler_smps(caminho):
                 perdas=perdas)
 
 
+
+# ------------------------------------------------------------------
+# Entrada .asm SMPS2ASM (Sonic 1 e Sonic 2, disassemblies)
+# ------------------------------------------------------------------
+# Fonte assembly SMPS2ASM: header smpsHeader*, canais DAC/FM/PSG
+# com dc.b de notas (nC6, nEb6, nRst, dKick...), durações hex que
+# persistem, macros de coordenação (call/return, loop com
+# contador, jump final = loop da música, setvoice, pan, altervol,
+# alterpitch acumulativo, notefill = gate, noattack = tie/legato,
+# modulação contada) e vozes FM smpsVc* no fim. Semântica das
+# macros conferida no _smps2asm_inc.asm dos disassemblies:
+# smpsAlterNote é detune (E1), smpsAlterPitch soma transposição
+# (E9), smpsLoop repete o total de vezes do contador.
+# Andamento: Sonic 1 (68k) frames/unidade = divider*tempo/
+# (tempo-1); Sonic 2 (Z80) = divider*256/tempo (acumulador que
+# estoura); as duas fórmulas se confirmam nas funções de
+# conversão s1TempotoS2/s2TempotoS1 do próprio include. Unidades
+# por semínima estimadas pela grade dos onsets + alinhamento de
+# compasso do loop + BPM plausível, tudo declarado na auditoria.
+# O jump final é expandido 1 vez (intro + loop x2) e o loop
+# point vai declarado na auditoria.
+
+_SMPS2ASM_DAC = {
+    # nome do sample -> bateria GM, por jogo (ids do include:
+    # S1 dKick=$81 dSnare=$82 dTimpani=$83 dHiTimpani=$88...;
+    # S2 dKick=$81 dSnare=$82 dClap=$83 dScratch=$84 ...)
+    'dKick': 'kick', 'dSnare': 'snare', 'dClap': 'clap',
+    'dHiClap': 'clap', 'dMidClap': 'clap', 'dLowClap': 'clap',
+    'dVLowClap': 'clap', 'dScratch': 'perc',
+    'dTimpani': 'tom', 'dHiTimpani': 'tom_alto',
+    'dMidTimpani': 'tom', 'dLowTimpani': 'tom_baixo',
+    'dVLowTimpani': 'tom_baixo', 'dHiTom': 'tom_alto',
+    'dMidTom': 'tom', 'dLowTom': 'tom_baixo',
+    'dFloorTom': 'tom_baixo',
+}
+_NOTA_RE = re.compile(r'^n([A-G])(s|b)?(\d)$')
+_SEMITOM = {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
+
+
+def _asm_num(tok):
+    """$1F / 31 / -$0C -> int; None se não for número."""
+    tok = tok.strip()
+    sinal = 1
+    if tok.startswith('-'):
+        sinal, tok = -1, tok[1:]
+    if tok.startswith('$'):
+        try:
+            return sinal * int(tok[1:], 16)
+        except ValueError:
+            return None
+    if re.fullmatch(r'\d+', tok):
+        return sinal * int(tok)
+    return None
+
+
+def _asm_signed(v):
+    return v - 256 if v is not None and v >= 128 else v
+
+
+def _parse_asm(texto):
+    """-> (itens, rotulos). itens: ('label', nome) ou
+    ('stmt', palavra, [args]). Comentários fora; blocos
+    if/else/endif resolvidos p/ o dado original (sem a correção
+    opcional FixMusicAndSFXDataBugs dos disassemblies)."""
+    itens = []
+    rotulos = {}
+    pilha_if = []                # True = ramo atual ativo
+    for linha in texto.splitlines():
+        linha = linha.split(';')[0].rstrip()
+        if not linha.strip():
+            continue
+        m = re.match(r'^([A-Za-z_][\w.]*):\s*(.*)$', linha)
+        if m and not linha[0].isspace():
+            if all(pilha_if):
+                rotulos[m.group(1)] = len(itens)
+                itens.append(('label', m.group(1)))
+            linha = m.group(2)
+            if not linha.strip():
+                continue
+        partes = linha.strip().split(None, 1)
+        palavra = partes[0]
+        resto = partes[1] if len(partes) > 1 else ''
+        if palavra == 'if':
+            # "if FixMusicAndSFXDataBugs" = correção opcional:
+            # fica o dado original (else). "if ...=0": ramo if.
+            pilha_if.append('=0' in resto.replace(' ', ''))
+            continue
+        if palavra == 'else':
+            if pilha_if:
+                pilha_if[-1] = not pilha_if[-1]
+            continue
+        if palavra == 'endif':
+            if pilha_if:
+                pilha_if.pop()
+            continue
+        if not all(pilha_if):
+            continue
+        args = [a.strip() for a in resto.split(',')] if resto else []
+        itens.append(('stmt', palavra, args))
+    return itens, rotulos
+
+
+def _vozes_asm(itens, inicio):
+    """Vozes FM a partir do rótulo: grupos smpsVc* (args op1..op4)
+    ou dc.b crus de 25 bytes. -> lista de patches (alg, fb, ops)."""
+    vozes = []
+    atual = None
+    crus = []
+    for item in itens[inicio:]:
+        if item[0] != 'stmt':
+            continue
+        _t, palavra, args = item
+        if palavra == 'smpsVcAlgorithm':
+            if atual:
+                vozes.append(atual)
+            atual = dict(alg=_asm_num(args[0]) or 0, fb=0)
+        elif atual is not None and palavra.startswith('smpsVc'):
+            vals = [_asm_num(a) or 0 for a in args]
+            atual[palavra[6:]] = vals
+        elif palavra == 'dc.b' and atual is None:
+            for a in args:
+                v = _asm_num(a)
+                if v is not None:
+                    crus.append(v & 0xFF)
+    if atual:
+        vozes.append(atual)
+    patches = []
+    for v in vozes:
+        def campo(nome, padrao=0):
+            vals = v.get(nome, [])
+            return (vals + [padrao] * 4)[:4]
+        dt, cf = campo('Detune'), campo('CoarseFreq')
+        tl, ar = campo('TotalLevel'), campo('AttackRate', 31)
+        d1, d2 = campo('DecayRate1'), campo('DecayRate2')
+        dl, rr = campo('DecayLevel'), campo('ReleaseRate', 15)
+        ops = [(dt[i] & 7, cf[i] & 15, tl[i] & 0x7F, ar[i] & 31,
+                d1[i] & 31, d2[i] & 31, dl[i] & 15, rr[i] & 15)
+               for i in range(4)]
+        fb = v.get('Feedback', [0])[0]
+        patches.append((v['alg'] & 7, fb & 7, ops))
+    if not patches and len(crus) >= 25:
+        for i in range(len(crus) // 25):
+            p = _smps_voz_patch(bytes(crus), i)
+            if p:
+                patches.append(p)
+    return patches
+
+
+def _executar_canal_asm(itens, rotulos, inicio, fim, cab, jogo,
+                        divider, perdas, expandir_ate_u=None):
+    """Interpreta um canal SMPS2ASM -> dict com notas em unidades
+    (ini_u/fim_u), loop point, eventos de pan/tempo, contagens."""
+    notas = []
+    cursor = 0.0                 # unidades (divider do header)
+    pc = inicio
+    pilha = []
+    contadores = {}
+    voz = None
+    pan = 64
+    pan_eventos = [(0.0, 64)]
+    vol_at = cab.get('vol', 0)
+    transp_at = cab.get('transp', 0)
+    fill = 0
+    chan_div = divider
+    last_dur = None
+    atual = None                 # evento aguardando duração
+    sem_ataque = False
+    expandiu = False
+    loop_point_u = None
+    loop_alvo = None
+    tempos = []                  # (cursor_u, tipo, valor)
+    noise = False
+    guarda = 0
+
+    def escala():
+        return chan_div / float(divider)
+
+    def finalizar():
+        nonlocal atual, cursor, sem_ataque
+        if atual is None:
+            return
+        dur = atual['dur']
+        if dur is None:
+            dur = last_dur if last_dur is not None else 16
+            if last_dur is None:
+                perdas['duracao_inicial_assumida'] += 1
+        dur_u = dur * escala()
+        atual['fim_cursor_u'] = atual['ini_u'] + dur_u
+        gate = dur
+        if fill and atual['pitch'] is not None \
+                and not atual.get('drum'):
+            gate = min(dur, fill)
+        atual['fim_u'] = atual['ini_u'] + gate * escala()
+        cursor = atual['fim_cursor_u']
+        if atual['pitch'] is not None:
+            # tie: noattack + mesmo pitch colado funde na anterior
+            if atual.get('sem_ataque') and notas \
+                    and notas[-1]['pitch'] == atual['pitch'] \
+                    and abs(notas[-1]['fim_cursor_u']
+                            - atual['ini_u']) < 1e-6 \
+                    and not atual.get('drum'):
+                notas[-1]['fim_u'] = atual['fim_u']
+                notas[-1]['fim_cursor_u'] = atual['fim_cursor_u']
+                perdas['tie_noattack_fundido'] += 1
+            else:
+                if atual.get('sem_ataque') and notas \
+                        and not atual.get('drum'):
+                    atual['vel'] = _clamp(atual['vel'] * 0.75,
+                                          20, 127)
+                    perdas['legato_noattack'] += 1
+                notas.append(atual)
+        atual = None
+
+    while pc < fim and guarda < 3000000:
+        guarda += 1
+        item = itens[pc]
+        pc += 1
+        if item[0] == 'label':
+            continue
+        _t, palavra, args = item
+        if palavra == 'dc.b':
+            for tok in args:
+                v = _asm_num(tok)
+                if v is not None:
+                    # duração: soma no evento atual e persiste;
+                    # solta (após noattack/rótulo) estende a
+                    # anterior ou avança como pausa
+                    if atual is not None:
+                        # bytes somam na nota (nota longa), mas a
+                        # duração que persiste é o último byte
+                        atual['dur'] = (atual['dur'] or 0) + v
+                        last_dur = v
+                    else:
+                        last_dur = v
+                        if sem_ataque and notas and abs(
+                                notas[-1]['fim_cursor_u']
+                                - cursor) < 1e-6:
+                            notas[-1]['fim_u'] += v * escala()
+                            notas[-1]['fim_cursor_u'] += \
+                                v * escala()
+                            perdas['tie_noattack_fundido'] += 1
+                        cursor += v * escala()
+                        sem_ataque = False
+                    continue
+                finalizar()
+                if tok == 'nRst':
+                    atual = dict(ini_u=cursor, pitch=None, dur=None)
+                elif tok == 'smpsNoAttack':
+                    sem_ataque = True
+                    perdas['noattack'] += 1
+                elif tok == 'nMaxPSG':
+                    atual = dict(ini_u=cursor, pitch=81 + transp_at,
+                                 dur=None, vel=_vel_psg(vol_at),
+                                 voz=voz, pan=pan,
+                                 sem_ataque=sem_ataque)
+                    sem_ataque = False
+                elif tok in _SMPS2ASM_DAC or tok.startswith('d'):
+                    tipo_drum = _SMPS2ASM_DAC.get(tok, 'perc')
+                    if tok not in _SMPS2ASM_DAC:
+                        perdas['dac_desconhecido_' + tok] += 1
+                    atual = dict(ini_u=cursor,
+                                 pitch=DRUM[tipo_drum], dur=None,
+                                 vel=112, voz=None, pan=pan,
+                                 drum=tipo_drum)
+                    sem_ataque = False
+                else:
+                    m = _NOTA_RE.match(tok)
+                    if not m:
+                        perdas['token_desconhecido_' + tok] += 1
+                        continue
+                    pitch = (int(m.group(3)) + 1) * 12 \
+                        + _SEMITOM[m.group(1)] \
+                        + (1 if m.group(2) == 's'
+                           else -1 if m.group(2) == 'b' else 0) \
+                        + transp_at
+                    vel = _vel_psg(vol_at) if cab['tipo'] == 'psg' \
+                        else _clamp(118 - vol_at * 2.2, 35, 127)
+                    atual = dict(ini_u=cursor, pitch=pitch,
+                                 dur=None, vel=vel, voz=voz,
+                                 pan=pan, sem_ataque=sem_ataque)
+                    sem_ataque = False
+            continue
+        # macros de coordenação
+        if palavra == 'smpsCall':
+            finalizar()
+            alvo = rotulos.get(args[0])
+            if alvo is None:
+                perdas['call_sem_rotulo'] += 1
+                break
+            pilha.append(pc)
+            pc = alvo
+        elif palavra == 'smpsReturn':
+            finalizar()
+            if not pilha:
+                break
+            pc = pilha.pop()
+        elif palavra == 'smpsLoop':
+            finalizar()
+            conta = _asm_num(args[1]) or 1
+            alvo = rotulos.get(args[2])
+            feitos = contadores.get(pc, 0)
+            if alvo is not None and feitos + 1 < conta:
+                contadores[pc] = feitos + 1
+                pc = alvo
+            else:
+                contadores[pc] = 0
+        elif palavra == 'smpsJump':
+            finalizar()
+            alvo = rotulos.get(args[0])
+            if alvo is None:
+                break
+            if expandir_ate_u is None:
+                if expandiu:
+                    break
+            elif cursor >= expandir_ate_u - 1.01:
+                break
+            if not expandiu:
+                loop_point_u = cursor
+                loop_alvo = args[0]
+            expandiu = True
+            pc = alvo
+        elif palavra == 'smpsStop':
+            finalizar()
+            break
+        elif palavra == 'smpsSetvoice':
+            finalizar()
+            voz = _asm_num(args[0])
+        elif palavra == 'smpsPan':
+            finalizar()
+            pan = {'panLeft': 16, 'panRight': 112,
+                    'panCenter': 64, 'panCentre': 64,
+                    'panNone': 64}.get(args[0], pan)
+            if pan_eventos[-1][1] != pan:
+                pan_eventos.append((cursor, pan))
+        elif palavra in ('smpsAlterVol', 'smpsPSGAlterVol',
+                         'smpsPSGAlterVolS2'):
+            finalizar()
+            vol_at += _asm_signed(_asm_num(args[0]) or 0)
+        elif palavra == 'smpsAlterPitch':
+            finalizar()
+            transp_at += _asm_signed(_asm_num(args[0]) or 0)
+        elif palavra == 'smpsAlterNote':      # detune fino (E1)
+            finalizar()
+            perdas['detune_smps2asm'] += 1
+        elif palavra == 'smpsNoteFill':
+            finalizar()
+            fill = _asm_num(args[0]) or 0
+        elif palavra in ('smpsModSet', 'smpsModOff', 'smpsModOn'):
+            finalizar()
+            perdas['modulacao_smps2asm'] += 1
+        elif palavra == 'smpsPSGform':
+            finalizar()
+            noise = True
+            perdas['psg_noise_form'] += 1
+        elif palavra == 'smpsPSGvoice':
+            finalizar()
+            perdas['envelope_psg'] += 1
+        elif palavra == 'smpsChanTempoDiv':
+            finalizar()
+            chan_div = max(1, _asm_num(args[0]) or divider)
+            perdas['chan_tempo_div'] += 1
+        elif palavra == 'smpsSetTempoMod':
+            finalizar()
+            tempos.append((cursor, 'mod', _asm_num(args[0])))
+        elif palavra == 'smpsSetTempoDiv':
+            finalizar()
+            tempos.append((cursor, 'div', _asm_num(args[0])))
+        elif palavra in ('smpsNop', 'smpsFade', 'smpsWeirdD1LRR'):
+            finalizar()
+            perdas[palavra[4:].lower() + '_smps2asm'] += 1
+        elif palavra.startswith('smpsHeader') \
+                or palavra.startswith('smpsVc'):
+            break                # caiu no header/vozes: fim
+        else:
+            finalizar()
+            perdas['macro_desconhecida_' + palavra] += 1
+    finalizar()
+    return dict(notas=notas, cursor_u=cursor,
+                loop_point_u=loop_point_u, loop_alvo=loop_alvo,
+                pan_eventos=pan_eventos, tempos=tempos,
+                noise=noise)
+
+
+def _vel_psg(vol):
+    return _clamp(115 - vol * 6, 30, 120)
+
+
+def _frames_por_unidade(jogo, divider, tempo):
+    if jogo == 2:
+        return divider * 256.0 / max(1, tempo)
+    return divider * tempo / float(max(1, tempo - 1))
+
+
+def ler_smps2asm(caminho):
+    texto = open(caminho, encoding='utf-8',
+                 errors='replace').read()
+    itens, rotulos = _parse_asm(texto)
+    jogo = None
+    voz_rotulo = None
+    n_fm = n_psg = 0
+    divider = tempo = None
+    cabecalhos = []
+    for item in itens:
+        if item[0] != 'stmt':
+            continue
+        _t, palavra, args = item
+        if palavra == 'smpsHeaderStartSong':
+            jogo = _asm_num(args[0])
+        elif palavra == 'smpsHeaderVoice':
+            voz_rotulo = args[0]
+        elif palavra == 'smpsHeaderChan':
+            n_fm, n_psg = _asm_num(args[0]), _asm_num(args[1])
+        elif palavra == 'smpsHeaderTempo':
+            divider, tempo = _asm_num(args[0]), _asm_num(args[1])
+        elif palavra == 'smpsHeaderDAC':
+            cabecalhos.append(dict(tipo='dac', rotulo=args[0],
+                                   transp=0, vol=0))
+        elif palavra == 'smpsHeaderFM':
+            cabecalhos.append(dict(
+                tipo='fm', rotulo=args[0],
+                transp=_asm_signed(_asm_num(args[1]) or 0),
+                vol=_asm_num(args[2]) or 0))
+        elif palavra == 'smpsHeaderPSG':
+            cabecalhos.append(dict(
+                tipo='psg', rotulo=args[0],
+                transp=_asm_signed(_asm_num(args[1]) or 0),
+                vol=_asm_num(args[2]) or 0,
+                envelope=args[4] if len(args) > 4 else None))
+    if jogo not in (1, 2) or not cabecalhos or not divider \
+            or not tempo:
+        raise ValueError('não é um .asm SMPS2ASM de Sonic 1/2 '
+                         '(header smpsHeader* não reconhecido)')
+    vozes = []
+    fim_dados = len(itens)
+    if voz_rotulo in rotulos:
+        vozes = _vozes_asm(itens, rotulos[voz_rotulo])
+        fim_dados = rotulos[voz_rotulo]
+
+    perdas = Counter()
+    # 1ª passagem (expandir 1x) mede intro/seção de cada canal;
+    # canais com período de loop menor que a seção da música
+    # (ex.: padrão de bateria) são reexecutados expandindo até
+    # o fim da 2ª volta da seção mais longa, senão a segunda
+    # metade ficaria sem aquele canal.
+    medicoes = []
+    for cab in cabecalhos:
+        if cab['rotulo'] not in rotulos:
+            continue
+        res = _executar_canal_asm(itens, rotulos,
+                                  rotulos[cab['rotulo']],
+                                  fim_dados, cab, jogo, divider,
+                                  Counter())
+        if res['loop_point_u'] is not None:
+            secao = res['cursor_u'] - res['loop_point_u']
+            if secao > 0:
+                medicoes.append((secao,
+                                 res['loop_point_u'] - secao))
+    # alvo = intro + 2x a seção modal dos canais (jump
+    # estrutural de um canal não infla a música); canais de
+    # período menor repetem até passar do alvo
+    alvo_u = None
+    if medicoes:
+        secao_ref = Counter(s for s, _i in medicoes) \
+            .most_common(1)[0][0]
+        intros = [i for s, i in medicoes
+                  if s == secao_ref and i >= 0]
+        alvo_u = (min(intros) if intros else 0) + 2 * secao_ref
+    brutos = []
+    contadores = Counter()
+    for cab in cabecalhos:
+        if cab['rotulo'] not in rotulos:
+            perdas['canal_sem_rotulo'] += 1
+            continue
+        res = _executar_canal_asm(itens, rotulos,
+                                  rotulos[cab['rotulo']],
+                                  fim_dados, cab, jogo, divider,
+                                  perdas, expandir_ate_u=alvo_u)
+        if cab['tipo'] != 'dac':
+            contadores[cab['tipo']] += 1
+            cab['nome'] = '%s%d' % (cab['tipo'].upper(),
+                                    contadores[cab['tipo']])
+        else:
+            cab['nome'] = 'DAC'
+        brutos.append((cab, res))
+    if not any(res['notas'] for _c, res in brutos):
+        raise ValueError('nenhuma nota no .asm %s' % caminho)
+
+    # unidades por semínima: grade de semicolcheia dos onsets +
+    # loop/compasso alinhados + BPM plausível
+    fpu = _frames_por_unidade(jogo, divider, tempo)
+    onsets = [n['ini_u'] for _c, res in brutos for n in res['notas']]
+    loops_u = [res['cursor_u'] - res['loop_point_u']
+               for _c, res in brutos
+               if res['loop_point_u'] is not None
+               and res['cursor_u'] > res['loop_point_u']]
+    total_u = max(res['cursor_u'] for _c, res in brutos)
+    melhor = None
+    for upb in (8, 12, 16, 24, 32, 48, 64):
+        bpm_c = 3600.0 / (upb * fpu)
+        grade = sum(1 for o in onsets
+                    if abs(o / (upb / 4.0)
+                           - round(o / (upb / 4.0))) < 0.01) \
+            / max(1, len(onsets))
+        barra_loop = (sum(1 for l in loops_u
+                          if abs(l / (4 * upb)
+                                 - round(l / (4 * upb))) < 0.01)
+                      / len(loops_u)) if loops_u else 0.5
+        resto = abs(total_u / (4 * upb)
+                    - round(total_u / (4 * upb)))
+        score = 2.0 * grade + barra_loop + (0.5 if resto < 0.02
+                                            else 0.0) \
+            - 1.2 * abs(math.log2(bpm_c / 135.0))
+        if melhor is None or score > melhor[0]:
+            melhor = (score, upb, bpm_c, grade)
+    _score, upb, bpm, grade = melhor
+
+    # mapa de andamento (SetTempoMod/SetTempoDiv de qualquer
+    # canal; primeiro evento de cada posição vence)
+    eventos_tempo = {}
+    for _c, res in brutos:
+        for cursor_u, tipo, valor in res['tempos']:
+            if valor:
+                eventos_tempo.setdefault(round(cursor_u / upb, 4),
+                                         (tipo, valor))
+    tempos = []
+    div_at, mod_at = divider, tempo
+    for beat in sorted(eventos_tempo):
+        tipo, valor = eventos_tempo[beat]
+        if tipo == 'mod':
+            mod_at = valor
+        else:
+            div_at = valor
+        bpm_ev = 3600.0 / (upb * _frames_por_unidade(
+            jogo, div_at, mod_at))
+        if beat == 0:
+            bpm = bpm_ev
+        else:
+            tempos.append((beat, bpm_ev))
+    if eventos_tempo:
+        perdas['mudancas_de_andamento'] = len(eventos_tempo)
+
+    canais = []
+    loops_info = {}
+    for cab, res in brutos:
+        if res['loop_point_u'] is not None:
+            loops_info[cab['nome']] = dict(
+                loop_point_beat=round(res['loop_point_u'] / upb, 2),
+                alvo=res['loop_alvo'],
+                expandido_1x=True)
+        if not res['notas']:
+            continue
+        notas = [dict(ini=n['ini_u'] / upb,
+                      fim=max(n['ini_u'] / upb + 0.03,
+                              n['fim_u'] / upb),
+                      pitch=_clamp(n['pitch'], 0, 127),
+                      vel=n['vel'], bends=[])
+                 for n in res['notas']]
+        pan_eventos = [(u / upb, p) for u, p in res['pan_eventos']]
+        pan_ini = pan_eventos[0][1] if pan_eventos else 64
+        if cab['tipo'] == 'dac':
+            for n in notas:
+                n['fim'] = n['ini'] + 0.25
+            canais.append(dict(
+                nome='DAC bateria', curto='DAC', tipo='pcm',
+                notas=notas, pan=64, bateria=True,
+                motivo='DAC SMPS2ASM Sonic %d: sample nomeado '
+                       '-> bateria GM' % jogo))
+            continue
+        nome = cab['nome']
+        if cab['tipo'] == 'psg':
+            pitches = set(n['pitch'] for n in notas)
+            eh_noise = res['noise'] or (
+                nome == 'PSG3' and len(pitches) <= 2
+                and all(n['fim'] - n['ini'] <= 0.5 for n in notas))
+            if eh_noise:
+                for n in notas:
+                    dur = n['fim'] - n['ini']
+                    n['pitch'] = DRUM['hat_aberto' if dur > 0.4
+                                      else 'hat_fechado']
+                    n['fim'] = n['ini'] + min(0.5,
+                                              max(0.125, dur))
+                canais.append(dict(
+                    nome=nome + ' noise', curto='NOI', tipo='noise',
+                    notas=notas, pan=pan_ini,
+                    pan_eventos=pan_eventos, bateria=True,
+                    motivo='PSG3 noise (smpsPSGform/nMaxPSG) '
+                           'vira hi-hat GM'))
+            else:
+                canais.append(dict(
+                    nome=nome, curto=nome, tipo='psg', notas=notas,
+                    pan=pan_ini, pan_eventos=pan_eventos,
+                    familia='lead', programa=80, confianca=0.8,
+                    motivo_patch='PSG quadrada vira lead square GM'))
+            continue
+        # FM: voz dominante por duração total -> patch -> GM
+        dur_por_voz = Counter()
+        for n in res['notas']:
+            if n.get('voz') is not None:
+                dur_por_voz[n['voz']] += n['fim_cursor_u'] \
+                    - n['ini_u']
+        canal = dict(nome=nome, curto=nome, tipo='fm', notas=notas,
+                     pan=pan_ini, pan_eventos=pan_eventos)
+        patch = None
+        voz_dom = None
+        if dur_por_voz:
+            voz_dom = dur_por_voz.most_common(1)[0][0]
+            if 0 <= voz_dom < len(vozes):
+                patch = vozes[voz_dom]
+        if patch:
+            fam, dist, conf = familia_do_patch(patch)
+            canal['familia'] = fam
+            canal['confianca'] = conf
+            canal['motivo_patch'] = (
+                'voz FM $%02X dominante (de %d usadas) casada '
+                'com %s (distância %.1f)'
+                % (voz_dom, len(dur_por_voz), fam, dist))
+            if fam == 'kick_fm':
+                canal['bateria'] = True
+                for n in notas:
+                    n['pitch'] = DRUM['kick']
+                    n['fim'] = n['ini'] + 0.25
+                canal['motivo'] = 'kick FM vira bumbo GM'
+            else:
+                canal['programa'] = FAMILIA_PROGRAMA[fam]
+        else:
+            canal['familia'] = 'lead'
+            canal['programa'] = 80
+            canal['confianca'] = 0.3
+            canal['motivo_patch'] = 'sem voz legível; lead padrão'
+        canais.append(canal)
+
+    fonte = dict(
+        formato='smps2asm', jogo='Sonic %d' % jogo,
+        driver=('SMPS 68k' if jogo == 1 else 'SMPS Z80'),
+        canais_fm=n_fm, canais_psg=n_psg, vozes_fm=len(vozes),
+        divider=divider, tempo_principal=tempo,
+        frames_por_unidade=round(fpu, 4),
+        unidades_por_seminima=upb,
+        grade_semicolcheia=round(grade, 3),
+        bpm_estimado=round(bpm, 2),
+        bpm_motivo=('frames/unidade do driver Sonic %d a 60 Hz '
+                    '(%s) + unidades/semínima pela grade'
+                    % (jogo, 'divider*tempo/(tempo-1)' if jogo == 1
+                       else 'divider*256/tempo')),
+        loop=dict(expandido_1x=True,
+                  descricao='jump final expandido até o fim da '
+                            '2ª volta da seção mais longa '
+                            '(intro + loop x2; canais de '
+                            'período menor repetem mais); '
+                            'loop point por canal abaixo',
+                  canais=loops_info),
+        mudancas_de_andamento=[
+            dict(beat=round(b, 2), bpm=round(v, 2))
+            for b, v in tempos])
+    return dict(titulo=os.path.splitext(
+                    os.path.basename(caminho))[0],
+                bpm=bpm, compasso=(4, 4), canais=canais,
+                duracao_beats=total_u / upb, fonte=fonte,
+                perdas=perdas, tempos=tempos,
+                limites_extra=[
+                    'SMPS2ASM: o loop da música (smpsJump final) '
+                    'foi expandido até intro + loop x2; o loop '
+                    'point está na auditoria (fonte.loop).',
+                    'SMPS2ASM: modulação (vibrato), detune fino '
+                    'e envelopes PSG são contados em "perdas"; '
+                    'noise PSG sustentado não vira retrigger '
+                    'de hi-hat.',
+                    'SMPS2ASM: um programa GM por canal (voz FM '
+                    'dominante); trocas de voz no meio do canal '
+                    'não viram troca de programa.',
+                ])
+
+
 # ------------------------------------------------------------------
 # Montagem final + auditoria + CLI (espelho do MID2MD)
 # ------------------------------------------------------------------
@@ -1382,9 +2066,12 @@ def converter(entrada, saida, titulo=None, bpm_forcado=None,
         musica = ler_vgm(entrada)
     elif ext == '.bin':
         musica = ler_smps(entrada)
+    elif ext == '.asm':
+        musica = ler_smps2asm(entrada)
     else:
         raise ValueError('entrada não suportada: %s (use .fur, '
-                         '.vgm, .vgz ou .bin SMPS)' % ext)
+                         '.vgm, .vgz, .bin SMPS ou .asm '
+                         'SMPS2ASM)' % ext)
     canais = [c for c in musica['canais'] if c['notas']]
     if not canais:
         raise ValueError('nenhuma nota encontrada em %s' % entrada)
@@ -1408,7 +2095,9 @@ def converter(entrada, saida, titulo=None, bpm_forcado=None,
         c['volume'] = _clamp(
             sum(n['vel'] for n in c['notas']) / len(c['notas'])
             * 0.9 + 25, 40, 127)
-    escrever_midi(saida, titulo, bpm, compasso, canais)
+    escrever_midi(saida, titulo, bpm, compasso, canais,
+                  tempos=(musica.get('tempos')
+                          if not bpm_forcado else None))
     auditoria = dict(
         ferramenta='MD2MIDI',
         entrada=os.path.basename(entrada),
@@ -1446,7 +2135,7 @@ def converter(entrada, saida, titulo=None, bpm_forcado=None,
             'no .fur os canais vêm separados.',
             'Andamento/compasso são estimados da grade e '
             'declarados; confira com --bpm/--compasso se souber.',
-        ])
+        ] + musica.get('limites_extra', []))
     return auditoria
 
 
@@ -1454,12 +2143,14 @@ def main(argv=None):
     ap = argparse.ArgumentParser(
         prog='md2midi',
         description='MD2MIDI: música de Mega Drive (.fur/.vgm/'
-                    '.vgz/.bin SMPS) -> .mid formato 1, uma '
+                    '.vgz/.bin SMPS/.asm SMPS2ASM) -> .mid '
+                    'formato 1, uma '
                     'trilha por canal, com classificação por '
                     'função e instrumento GM mais próximo. '
                     'O inverso do MID2MD.')
     ap.add_argument('entrada',
-                    help='arquivo .fur, .vgm, .vgz ou .bin (SMPS)')
+                    help='arquivo .fur, .vgm, .vgz, .bin (SMPS) ou '
+                    '.asm (SMPS2ASM Sonic 1/2)')
     ap.add_argument('-o', '--saida', default=None,
                     help='arquivo .mid de saída (padrão: '
                          '<nome>-md2midi.mid ao lado da entrada)')

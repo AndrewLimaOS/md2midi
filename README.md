@@ -10,7 +10,8 @@ function and given the closest General MIDI instrument:
 
 - **Inputs**: Furnace `.fur` (YM2612 DualPCM or classic + SN76489
   PSG), `.vgm`/`.vgz` (YM2612 + SN76489 register logs, including
-  DualPCM), and Sonic 1 SMPS `.bin`.
+  DualPCM), Sonic 1 SMPS `.bin`, and SMPS2ASM `.asm` source from
+  the Sonic 1 and Sonic 2 disassemblies.
 - **Function classification**: every FM/PSG/PCM channel is
   classified as melody, counter-melody, bass, harmony, arpeggio,
   rhythm or drums from its notes, register, density and patch —
@@ -30,7 +31,7 @@ function and given the closest General MIDI instrument:
   counted, never faked).
 
 Author: **Andrew Lima** · License: MIT · Changelog:
-[CHANGELOG.md](CHANGELOG.md) (current: v0.1.0)
+[CHANGELOG.md](CHANGELOG.md) (current: v0.2.0)
 
 > **AI assistance notice**: MD2MIDI is a project by Andrew Lima,
 > developed with AI assistance (Muse). The ideas, rules,
@@ -65,7 +66,8 @@ unzip it anywhere.
 
 **3. Run it**
 
-Easiest: drag a `.fur`, `.vgm`, `.vgz` or SMPS `.bin` onto the
+Easiest: drag a `.fur`, `.vgm`, `.vgz`, SMPS `.bin` or SMPS2ASM
+`.asm` onto the
 launcher for your system — `MD2MIDI.bat` (Windows),
 `MD2MIDI.command` (macOS) or `md2midi.sh` (Linux). On macOS/Linux,
 if the launcher refuses to run, make it executable once:
@@ -98,9 +100,11 @@ Requires Python 3 (standard library only).
 python3 md2midi.py song.fur                  # -> song-md2midi.mid + audit
 python3 md2midi.py song.vgz -o song.mid
 python3 md2midi.py song.bin --bpm 150 --compasso 4/4
+python3 md2midi.py "Mus81 - GHZ.asm" -o ghz.mid
 ```
 
-Or drag a `.fur`/`.vgm`/`.vgz`/SMPS `.bin` onto `MD2MIDI.bat`
+Or drag a `.fur`/`.vgm`/`.vgz`/SMPS `.bin`/SMPS2ASM `.asm` onto
+`MD2MIDI.bat`
 (Windows), `MD2MIDI.command` (macOS) or `md2midi.sh` (Linux).
 
 Options: `-o/--saida`, `--titulo`, `--bpm` (force tempo),
@@ -126,6 +130,21 @@ Options: `-o/--saida`, `--titulo`, `--bpm` (force tempo),
   noise PSG becomes hi-hat, tempo comes from the driver's
   frames-per-unit at 60 Hz. Loops are not expanded (counted in
   the audit).
+- **SMPS2ASM `.asm`** (Sonic 1 and Sonic 2 disassembly source):
+  the `smpsHeader*` header, DAC/FM/PSG channels and `smpsVc*` FM
+  voices are interpreted — notes with persistent durations,
+  call/return, counted loops, pan, cumulative alter-volume/
+  alter-pitch, note-fill as gate, no-attack as tie/legato, and
+  named DAC samples (`dKick`, `dSnare`, timpani, claps…) mapped
+  per game to GM drums. The final jump (song loop) is expanded
+  to intro + loop ×2, with the loop point declared in the
+  audit; tempo changes (`smpsSetTempoMod`) become a MIDI tempo
+  map. Tempo: Sonic 1 (68k) frames/unit =
+  `divider*tempo/(tempo-1)`, Sonic 2 (Z80) =
+  `divider*256/tempo`, at 60 Hz, with units-per-quarter from
+  the onset grid. Validated on all 50 songs of both games
+  (channels loop in sync; shared jingles match note for note).
+  Converted game music itself is never committed here.
 
 ## Round-trip results (2026-12-28)
 
@@ -158,9 +177,13 @@ and the `.mid` MD2MIDI recovered from it, with its audit.
   snare); in `.fur` the channels are separate and exact.
 - Tempo/time signature are estimated from the grid and declared;
   force them with `--bpm`/`--compasso` when you know better.
-- SMPS support targets the Sonic 1 driver layout; other drivers
-  (Sonic 2/3K, GEMS, Echo…) are future work, as are `.vgm` files
-  with other chips (counted in the audit, ignored).
+- SMPS `.bin` targets the Sonic 1 driver layout; SMPS2ASM
+  `.asm` covers Sonic 1 and 2. Other drivers (Sonic 3K, GEMS,
+  Echo…) are future work, as are `.vgm` files with other chips
+  (counted in the audit, ignored). In `.asm`, one GM program per
+  channel (dominant FM voice); modulation, fine detune and PSG
+  envelopes are counted as losses, and a sustained PSG noise
+  does not become hi-hat retriggers.
 
 ---
 
@@ -176,7 +199,8 @@ musical e recebe o instrumento General MIDI mais próximo:
 
 - **Entradas**: `.fur` do Furnace (YM2612 DualPCM ou clássico +
   PSG SN76489), `.vgm`/`.vgz` (log de registradores YM2612 +
-  SN76489, incluindo DualPCM) e `.bin` SMPS do Sonic 1.
+  SN76489, incluindo DualPCM), `.bin` SMPS do Sonic 1 e fonte
+  `.asm` SMPS2ASM dos disassemblies de Sonic 1 e Sonic 2.
 - **Classificação por função**: cada canal FM/PSG/PCM é
   classificado como melodia, contramelodia, baixo, harmonia,
   arpejo, rítmica ou bateria pelas notas, registro, densidade e
@@ -196,7 +220,7 @@ musical e recebe o instrumento General MIDI mais próximo:
   nunca fingidos).
 
 Autor: **Andrew Lima** · Licença: MIT · Changelog:
-[CHANGELOG.md](CHANGELOG.md) (atual: v0.1.0)
+[CHANGELOG.md](CHANGELOG.md) (atual: v0.2.0)
 
 > **Aviso de auxílio de IA**: o MD2MIDI é um projeto de Andrew
 > Lima, desenvolvido com auxílio de IA (Muse). As ideias, regras,
@@ -264,10 +288,11 @@ Requer Python 3 (só biblioteca padrão).
 python3 md2midi.py musica.fur                # -> musica-md2midi.mid + auditoria
 python3 md2midi.py musica.vgz -o musica.mid
 python3 md2midi.py musica.bin --bpm 150 --compasso 4/4
+python3 md2midi.py "Mus81 - GHZ.asm" -o ghz.mid
 ```
 
-Ou arraste um `.fur`/`.vgm`/`.vgz`/`.bin` SMPS para o
-`MD2MIDI.bat` (Windows), `MD2MIDI.command` (macOS) ou
+Ou arraste um `.fur`/`.vgm`/`.vgz`/`.bin` SMPS/`.asm` SMPS2ASM
+para o `MD2MIDI.bat` (Windows), `MD2MIDI.command` (macOS) ou
 `md2midi.sh` (Linux).
 
 Opções: `-o/--saida`, `--titulo`, `--bpm` (força o andamento),
@@ -295,6 +320,23 @@ Opções: `-o/--saida`, `--titulo`, `--bpm` (força o andamento),
   PSG de noise vira hi-hat, o andamento vem dos frames por
   unidade do driver a 60 Hz. Loops não são expandidos (contados
   na auditoria).
+- **`.asm` SMPS2ASM** (fonte dos disassemblies de Sonic 1 e 2):
+  o header `smpsHeader*`, os canais DAC/FM/PSG e as vozes FM
+  `smpsVc*` são interpretados — notas com duração persistente,
+  call/return, loops com contador, pan, alter-volume/
+  alter-pitch acumulativos, note-fill como gate, no-attack como
+  tie/legato, e samples nomeados do DAC (`dKick`, `dSnare`,
+  tímpanos, claps…) mapeados por jogo para bateria GM. O jump
+  final (loop da música) é expandido até intro + loop ×2, com
+  o loop point declarado na auditoria; mudanças de andamento
+  (`smpsSetTempoMod`) viram mapa de andamento no MIDI.
+  Andamento: Sonic 1 (68k) frames/unidade =
+  `divider*tempo/(tempo-1)`, Sonic 2 (Z80) =
+  `divider*256/tempo`, a 60 Hz, com unidades/semínima pela
+  grade dos onsets. Validado nas 50 músicas dos dois jogos
+  (canais em sincronia no loop; jingles compartilhados batem
+  nota a nota). Música de jogo convertida nunca é commitada
+  aqui.
 
 ## Resultados de ida e volta (28/12/2026)
 
@@ -330,7 +372,10 @@ auditoria.
   exatos.
 - Andamento/compasso são estimados da grade e declarados; force
   com `--bpm`/`--compasso` se souber melhor.
-- O suporte SMPS mira o layout do driver Sonic 1; outros
-  drivers (Sonic 2/3K, GEMS, Echo…) são trabalho futuro, assim
-  como `.vgm` com outros chips (contados na auditoria,
-  ignorados).
+- O `.bin` SMPS mira o layout do driver Sonic 1; o `.asm`
+  SMPS2ASM cobre Sonic 1 e 2. Outros drivers (Sonic 3K, GEMS,
+  Echo…) são trabalho futuro, assim como `.vgm` com outros
+  chips (contados na auditoria, ignorados). No `.asm`, um
+  programa GM por canal (voz FM dominante); modulação, detune
+  fino e envelopes PSG são contados como perda, e noise PSG
+  sustentado não vira retrigger de hi-hat.

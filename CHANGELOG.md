@@ -6,6 +6,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [Português abaixo](#português).
 
+## [0.2.0] - 2026-12-28
+
+### Added
+
+- **SMPS2ASM `.asm` input** (Sonic 1 and Sonic 2 disassembly
+  source): `smpsHeader*` header, DAC/FM/PSG channels and
+  `smpsVc*` FM voices interpreted — persistent durations,
+  call/return, counted loops, pan events, cumulative
+  alter-volume/alter-pitch, note-fill gate, no-attack
+  tie/legato, per-game named DAC samples to GM drums, dominant
+  FM voice to nearest GM program. The final jump (song loop)
+  expands to intro + loop ×2 with the loop point in the audit;
+  `smpsSetTempoMod`/`smpsSetTempoDiv` become a MIDI tempo map.
+  Tempo from driver frames at 60 Hz (Sonic 1:
+  `divider*tempo/(tempo-1)`; Sonic 2: `divider*256/tempo`),
+  units-per-quarter from the onset grid. Validated on all 50
+  songs of both games: channels loop in sync, shared jingles
+  match note for note, no empty songs. Converted game music is
+  not committed (private test folder, gitignored).
+- Pan changes mid-channel and tempo maps in the MIDI writer
+  (other inputs unchanged; round-trip outputs byte-identical).
+
 ## [0.1.0] - 2026-12-28
 
 First release. MD2MIDI is the inverse of
@@ -50,6 +72,30 @@ Todas as mudanças relevantes do MD2MIDI estão documentadas
 neste arquivo. O formato segue o
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e o
 projeto adere ao [Versionamento Semântico](https://semver.org/spec/v2.0.0.html).
+
+## [0.2.0] - 2026-12-28
+
+### Adicionado
+
+- **Entrada `.asm` SMPS2ASM** (fonte dos disassemblies de Sonic
+  1 e Sonic 2): header `smpsHeader*`, canais DAC/FM/PSG e vozes
+  FM `smpsVc*` interpretados — duração persistente, call/return,
+  loops com contador, eventos de pan, alter-volume/alter-pitch
+  acumulativos, gate de note-fill, tie/legato de no-attack,
+  samples nomeados do DAC por jogo para bateria GM, voz FM
+  dominante para o programa GM mais próximo. O jump final (loop
+  da música) expande até intro + loop ×2 com o loop point na
+  auditoria; `smpsSetTempoMod`/`smpsSetTempoDiv` viram mapa de
+  andamento no MIDI. Andamento pelos frames do driver a 60 Hz
+  (Sonic 1: `divider*tempo/(tempo-1)`; Sonic 2:
+  `divider*256/tempo`), unidades/semínima pela grade dos
+  onsets. Validado nas 50 músicas dos dois jogos: canais em
+  sincronia no loop, jingles compartilhados nota a nota,
+  nenhuma música vazia. Música de jogo convertida não é
+  commitada (pasta de teste privada, no .gitignore).
+- Mudanças de pan no meio do canal e mapa de andamento no
+  escritor MIDI (demais entradas inalteradas; saídas de ida e
+  volta byte a byte idênticas).
 
 ## [0.1.0] - 2026-12-28
 

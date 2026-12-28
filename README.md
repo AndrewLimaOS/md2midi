@@ -31,7 +31,7 @@ function and given the closest General MIDI instrument:
   counted, never faked).
 
 Author: **Andrew Lima** · License: MIT · Changelog:
-[CHANGELOG.md](CHANGELOG.md) (current: v0.3.0)
+[CHANGELOG.md](CHANGELOG.md) (current: v0.4.0)
 
 > **AI assistance notice**: MD2MIDI is a project by Andrew Lima,
 > developed with AI assistance (Muse). The ideas, rules,
@@ -108,7 +108,39 @@ Or drag a `.fur`/`.vgm`/`.vgz`/SMPS `.bin`/SMPS2ASM `.asm` onto
 (Windows), `MD2MIDI.command` (macOS) or `md2midi.sh` (Linux).
 
 Options: `-o/--saida`, `--titulo`, `--bpm` (force tempo),
-`--compasso` (force time signature, e.g. `3/4`), `--sem-auditoria`.
+`--compasso` (force time signature, e.g. `3/4`), `--sem-auditoria`,
+`--instrumentos-exatos` (exact SF2 + `.opm` patches, below),
+`--sf2 <path>`, `--patches <folder>`.
+
+## Exact instruments (GM + SF2)
+
+A `.mid` only references program numbers, so exact timbre needs a
+bank. With `--instrumentos-exatos`, MD2MIDI also writes a
+**SoundFont `.sf2`** and editable **`.opm`** patches:
+
+```sh
+python3 md2midi.py song.s -o song.mid --instrumentos-exatos
+# -> song.mid + song-exatos.sf2 + song-patches/*.opm
+fluidsynth song-exatos.sf2 song.mid   # original FM patches
+```
+
+- Every unique FM voice becomes an SF2 preset rendered from the
+  **original YM2612 patch** (algorithm, multipliers, detune, TL,
+  AR/D1R/D2R/SL/RR envelope, feedback; multisampled per octave,
+  looped when the patch sustains). PSG square/noise and drums go
+  in too (original DAC samples when extractable from the source,
+  synthesized and declared otherwise).
+- The MIDI selects each voice by **bank = original voice,
+  program = the voice's correct GM program**, with a program
+  change whenever the voice changes. On a plain GM synth (which
+  ignores banks) it sounds with the right GM instrument per
+  voice; with the SF2 it sounds with the original patch.
+- GM program per voice is decided by channel function + patch
+  signature, with a table of known SMPS voices validated channel
+  by channel against VGM reference (e.g. Green Hill/Emerald Hill
+  trumpet, synth bass, electric piano, strings, brass).
+- `.opm` files carry the raw patch per voice for Furnace/OPM
+  editors; `indice.json` maps bank/program to patch parameters.
 
 ## How each input is read
 
@@ -170,8 +202,10 @@ and the `.mid` MD2MIDI recovered from it, with its audit.
 
 ## Honest limits
 
-- Exact FM timbre does not fit in GM: the program is the nearest
-  neighbour by patch family, with confidence in the audit.
+- Exact FM timbre does not fit in GM alone: without the SF2, each
+  voice plays its correct GM program; with `--instrumentos-exatos`
+  the SF2 renders the original patch (multisampled per octave;
+  long envelopes and pitch bend are sample approximations).
 - DualPCM mixes two PCM channels into one DAC: in `.vgm` the
   kick/snare split is a waveform heuristic (toms may merge into
   snare); in `.fur` the channels are separate and exact.
@@ -180,9 +214,8 @@ and the `.mid` MD2MIDI recovered from it, with its audit.
 - SMPS `.bin` targets the Sonic 1 driver layout; SMPS2ASM
   `.asm` covers Sonic 1 and 2. Other drivers (Sonic 3K, GEMS,
   Echo…) are future work, as are `.vgm` files with other chips
-  (counted in the audit, ignored). In `.asm`, one GM program per
-  channel (dominant FM voice); modulation, fine detune and PSG
-  envelopes are counted as losses, and a sustained PSG noise
+  (counted in the audit, ignored). Modulation, fine detune and
+  PSG envelopes are counted as losses, and a sustained PSG noise
   does not become hi-hat retriggers.
 
 ---
@@ -220,7 +253,7 @@ musical e recebe o instrumento General MIDI mais próximo:
   nunca fingidos).
 
 Autor: **Andrew Lima** · Licença: MIT · Changelog:
-[CHANGELOG.md](CHANGELOG.md) (atual: v0.3.0)
+[CHANGELOG.md](CHANGELOG.md) (atual: v0.4.0)
 
 > **Aviso de auxílio de IA**: o MD2MIDI é um projeto de Andrew
 > Lima, desenvolvido com auxílio de IA (Muse). As ideias, regras,
@@ -296,7 +329,41 @@ para o `MD2MIDI.bat` (Windows), `MD2MIDI.command` (macOS) ou
 `md2midi.sh` (Linux).
 
 Opções: `-o/--saida`, `--titulo`, `--bpm` (força o andamento),
-`--compasso` (força o compasso, ex.: `3/4`), `--sem-auditoria`.
+`--compasso` (força o compasso, ex.: `3/4`), `--sem-auditoria`,
+`--instrumentos-exatos` (SF2 exato + patches `.opm`, abaixo),
+`--sf2 <caminho>`, `--patches <pasta>`.
+
+## Instrumentos exatos (GM + SF2)
+
+Um `.mid` só referencia números de programa, então timbre exato
+pede um banco. Com `--instrumentos-exatos`, o MD2MIDI também gera
+um **SoundFont `.sf2`** e patches editáveis **`.opm`**:
+
+```sh
+python3 md2midi.py musica.s -o musica.mid --instrumentos-exatos
+# -> musica.mid + musica-exatos.sf2 + musica-patches/*.opm
+fluidsynth musica-exatos.sf2 musica.mid   # patches FM originais
+```
+
+- Cada voz FM única vira um preset SF2 renderizado do **patch
+  YM2612 original** (algoritmo, multiplicadores, detune, TL,
+  envelope AR/D1R/D2R/SL/RR, feedback; multisample por oitava,
+  loop quando o patch sustenta). PSG quadrada/noise e bateria
+  entram também (samples DAC originais quando extraíveis da
+  fonte; sintetizados e declarados quando não).
+- O MIDI seleciona cada voz por **banco = voz original,
+  programa = programa GM certo da voz**, com troca de programa
+  quando a voz muda. Num sintetizador GM comum (que ignora
+  banco) soa o instrumento GM certo por voz; com o SF2 soa o
+  patch original.
+- O programa GM por voz é decidido pela função do canal +
+  assinatura do patch, com tabela de vozes SMPS conhecidas
+  validadas canal a canal contra a referência VGM (ex.: trompete,
+  baixo synth, piano elétrico, cordas e metais de Green
+  Hill/Emerald Hill).
+- Os `.opm` carregam o patch cru por voz para editores
+  Furnace/OPM; o `indice.json` mapeia banco/programa aos
+  parâmetros do patch.
 
 ## Como cada entrada é lida
 
@@ -364,8 +431,10 @@ auditoria.
 
 ## Limites honestos
 
-- Timbre FM exato não cabe em GM: o programa é o vizinho mais
-  próximo pela família do patch, com confiança na auditoria.
+- Timbre FM exato não cabe só em GM: sem o SF2, cada voz toca
+  seu programa GM certo; com `--instrumentos-exatos` o SF2
+  renderiza o patch original (multisample por oitava; envelope
+  longo e pitch bend são aproximações do sample).
 - O DualPCM mistura dois canais PCM num DAC só: no `.vgm` a
   separação kick/snare é heurística pela forma de onda (tons
   podem se fundir à caixa); no `.fur` os canais vêm separados e
@@ -375,7 +444,6 @@ auditoria.
 - O `.bin` SMPS mira o layout do driver Sonic 1; o `.asm`
   SMPS2ASM cobre Sonic 1 e 2. Outros drivers (Sonic 3K, GEMS,
   Echo…) são trabalho futuro, assim como `.vgm` com outros
-  chips (contados na auditoria, ignorados). No `.asm`, um
-  programa GM por canal (voz FM dominante); modulação, detune
+  chips (contados na auditoria, ignorados). Modulação, detune
   fino e envelopes PSG são contados como perda, e noise PSG
   sustentado não vira retrigger de hi-hat.

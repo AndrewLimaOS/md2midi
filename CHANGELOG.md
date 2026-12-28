@@ -6,7 +6,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [Português abaixo](#português).
 
-## [Unreleased]
+## [0.4.0] - 2026-12-28
+
+### Added
+
+- **Exact instruments (`--instrumentos-exatos`)**: SoundFont
+  `.sf2` with every unique FM voice rendered from the original
+  YM2612 patch (multisampled per octave, looped when sustaining),
+  PSG square/noise and drums (original DAC samples when
+  extractable, declared otherwise), plus editable `.opm` patches
+  per voice. The MIDI selects bank = original voice and
+  program = the voice's correct GM program, changing program
+  whenever the voice changes: plain GM synths play the right GM
+  instrument per voice, the SF2 plays the original patch.
+- **GM program per voice** (not per channel), decided by channel
+  function + patch signature, with a table of known SMPS voices
+  validated channel by channel against VGM reference
+  (Green Hill/Emerald Hill trumpet, synth bass, electric piano,
+  strings, brass, organ).
+- `extrair_dac_vgm()`: original DAC sample segments from a
+  `.vgm`/`.vgz` PCM block with real playback rates.
 
 ### Fixed
 
@@ -16,7 +35,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tempo formula detection, and parameterless `$F9` pan command
   no longer stop the channel.
 
-## [Não lançado]
+## [0.4.0] - 2026-12-28
+
+### Adicionado
+
+- **Instrumentos exatos (`--instrumentos-exatos`)**: SoundFont
+  `.sf2` com cada voz FM única renderizada do patch YM2612
+  original (multisample por oitava, loop quando sustenta), PSG
+  quadrada/noise e bateria (samples DAC originais quando
+  extraíveis, declarados quando não), mais patches editáveis
+  `.opm` por voz. O MIDI seleciona banco = voz original e
+  programa = programa GM certo da voz, trocando de programa
+  quando a voz muda: sintetizador GM comum toca o instrumento
+  GM certo por voz, o SF2 toca o patch original.
+- **Programa GM por voz** (não por canal), decidido pela função
+  do canal + assinatura do patch, com tabela de vozes SMPS
+  conhecidas validadas canal a canal contra a referência VGM
+  (trompete, baixo synth, piano elétrico, cordas, metais e
+  órgão de Green Hill/Emerald Hill).
+- `extrair_dac_vgm()`: segmentos de sample DAC original de um
+  bloco PCM `.vgm`/`.vgz` com as taxas reais de reprodução.
 
 ### Corrigido
 

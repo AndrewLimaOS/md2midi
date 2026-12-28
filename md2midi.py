@@ -34,6 +34,7 @@ Licença MIT. Python 3, só biblioteca padrão.
 
 import argparse
 import gzip
+import hashlib
 import json
 import math
 import os
@@ -482,9 +483,23 @@ def escrever_midi(caminho, titulo, bpm, compasso, canais,
         ch = c['canal_midi']
         nome = c['nome_trilha']
         ev = [(0, 0, _meta(0x03, nome.encode('utf-8', 'replace')))]
-        if not c.get('bateria'):
+        if c.get('eventos_programa'):
+            for beat_ev, banco_ev, prog_ev in \
+                    c['eventos_programa']:
+                tick_ev = int(round(beat_ev * PPQ))
+                if banco_ev:
+                    ev.append((tick_ev, 1,
+                               bytes([0xB0 | ch, 0,
+                                      min(127, banco_ev)])))
+                    ev.append((tick_ev, 1,
+                               bytes([0xB0 | ch, 32, 0])))
+                ev.append((tick_ev, 1,
+                           bytes([0xC0 | ch, prog_ev & 0x7F])))
+        elif not c.get('bateria'):
             ev.append((0, 1, bytes([0xC0 | ch,
                                     c['programa'] & 0x7F])))
+        elif c.get('bateria_exata'):
+            ev.append((0, 1, bytes([0xC0 | ch, 0])))
         ev.append((0, 2, bytes([0xB0 | ch, 7,
                                 _clamp(c.get('volume', 100), 0, 127)])))
         ev.append((0, 3, bytes([0xB0 | ch, 10,
@@ -746,6 +761,7 @@ def ler_fur(caminho):
                               vel=vel, pan=pan,
                               ins_nome=ins.get('nome', ''),
                               ins_tipo=ins.get('tipo', tipo_chip),
+                              patch=ins.get('patch'),
                               sample_idx=ins.get('sample_idx'))
         if aberta:
             notas.append(aberta)
@@ -1212,7 +1228,8 @@ def ler_vgm(caminho):
             out.append(dict(
                 ini=ini, fim=fim,
                 pitch=_clamp(n['pitch_f'], 0, 127),
-                vel=n['vel'],
+                vel=n['vel'], patch=n.get('patch'),
+                drum=n.get('drum'),
                 bends=[(round(t / passo) / 4.0, d)
                        for t, d in n.get('bends', [])]))
         return out
@@ -1458,7 +1475,8 @@ def ler_smps(caminho):
                       fim=max(n['ini_u'] / unidades / 4.0 + 0.125,
                               n['fim_u'] / unidades / 4.0),
                       pitch=_clamp(n['pitch'], 0, 127),
-                      vel=n['vel'], bends=[])
+                      vel=n['vel'], bends=[],
+                      voz=n.get('voz'), drum=n.get('drum'))
                  for n in notas_u]
         if h['tipo'] == 'dac':
             canais.append(dict(nome='DAC bateria', curto='DAC',
@@ -1494,7 +1512,9 @@ def ler_smps(caminho):
         vozes_usadas = Counter(n['voz'] for n in notas_u
                                if n['voz'] is not None)
         canal = dict(nome=nome, curto=nome, tipo='fm', notas=notas,
-                     pan=pan)
+                     pan=pan,
+                     vozes=[_smps_voz_patch(vozes_raw, i)
+                            for i in range(len(vozes_raw) // 25)])
         patch = None
         if vozes_usadas:
             patch = _smps_voz_patch(vozes_raw,
@@ -2126,7 +2146,8 @@ def _montar_smps(brutos, vozes, jogo, divider, tempo,
                       fim=max(n['ini_u'] / upb + 0.03,
                               n['fim_u'] / upb),
                       pitch=_clamp(n['pitch'], 0, 127),
-                      vel=n['vel'], bends=[])
+                      vel=n['vel'], bends=[],
+                      voz=n.get('voz'), drum=n.get('drum'))
                  for n in res['notas']]
         pan_eventos = [(u / upb, p) for u, p in res['pan_eventos']]
         pan_ini = pan_eventos[0][1] if pan_eventos else 64
@@ -2172,7 +2193,8 @@ def _montar_smps(brutos, vozes, jogo, divider, tempo,
                 dur_por_voz[n['voz']] += n['fim_cursor_u'] \
                     - n['ini_u']
         canal = dict(nome=nome, curto=nome, tipo='fm', notas=notas,
-                     pan=pan_ini, pan_eventos=pan_eventos)
+                     pan=pan_ini, pan_eventos=pan_eventos,
+                     vozes=vozes)
         patch = None
         voz_dom = None
         if dur_por_voz:
@@ -2937,12 +2959,646 @@ def ler_smps_original(caminho, upb_forcado=None):
         upb_forcado=upb_forcado)
 
 
+
+# ------------------------------------------------------------------
+# Instrumentos exatos: banco SF2 com os patches FM originais +
+# patches editáveis .opm. O .mid aponta banco/programa do SF2;
+# o número do programa continua sendo o programa GM certo da voz,
+# então num sintetizador GM comum (que ignora banco) a música soa
+# com o instrumento GM correspondente, e com o SF2 soa com o
+# patch YM2612 original renderizado.
+# ------------------------------------------------------------------
+
+_TABELA_SENO = [math.sin(2.0 * math.pi * i / 8192.0)
+                for i in range(8192)]
+_DETUNE_CENTS = (0, 4, 8, 12, 0, -4, -8, -12)
+_PROFUNDIDADE_FM = 1.9      # radianos no TL=0 do modulador
+
+
+def _patch_chave(patch):
+    alg, fb, ops = patch
+    return (alg, fb, tuple(tuple(o[:8]) for o in ops))
+
+
+def _env_op_db(op, t):
+    """Atenuação (dB) do envelope de um operador no tempo t (s),
+    aproximação das taxas do YM2612: ataque até o pico, decay
+    até o nível de sustain (SL*3 dB) e decay secundário D2R."""
+    _dt, _mul, _tl, ar, dr, d2r, sl, _rr = op[:8]
+    if ar <= 0:
+        return 96.0
+    t_ar = 0.0015 * (1.42 ** (31 - ar)) if ar < 31 else 0.0
+    if t < t_ar:
+        return 96.0 * (1.0 - t / t_ar) if t_ar else 0.0
+    sl_db = 93.0 if sl >= 15 else sl * 3.0
+    taxa_d1 = 22.0 * (2.0 ** ((dr - 10) / 4.0)) if dr else 0.0
+    t1 = t - t_ar
+    if taxa_d1 > 0 and sl_db > 0:
+        t_decay = sl_db / taxa_d1
+        if t1 < t_decay:
+            return taxa_d1 * t1
+        t1 -= t_decay
+    else:
+        t_decay = 0.0
+    taxa_d2 = 3.0 * (2.0 ** ((d2r - 8) / 4.0)) if d2r else 0.0
+    return min(96.0, sl_db + taxa_d2 * t1)
+
+
+def _render_fm(patch, pitch, taxa=22050):
+    """Renderiza um patch FM exato numa nota. -> (amostras float,
+    loop_inicio, loop_fim) com loop quando o patch sustenta."""
+    alg, fb, ops = patch
+    freq = 440.0 * (2.0 ** ((pitch - 69) / 12.0))
+    carriers = CARRIERS.get(alg, (3,))
+    sustenta = all(ops[i][6] <= 12 and ops[i][4] <= 20
+                   and ops[i][5] <= 12 for i in carriers)
+    dur = 1.5 if sustenta else 3.0
+    n = int(dur * taxa)
+    # envelope e amplitude por operador, em blocos de 32 amostras
+    bloco = 32
+    envs = []
+    for op in ops:
+        tl_db = op[2] * 0.75
+        amp = 10.0 ** (-tl_db / 20.0)
+        env = []
+        for i in range(0, n, bloco):
+            db = _env_op_db(op, i / taxa)
+            env.append(amp * (10.0 ** (-db / 20.0)))
+        envs.append(env)
+    fases = [0.0, 0.0, 0.0, 0.0]
+    incs = []
+    for op in ops:
+        mul = op[1] * 0.5 if op[1] == 0 else float(op[1])
+        cents = _DETUNE_CENTS[op[0] & 7]
+        incs.append(freq * mul * (2.0 ** (cents / 1200.0)) / taxa)
+    fb_gain = 0.0 if fb == 0 else (2.0 ** (fb - 4)) * 0.35
+    anterior1 = 0.0
+    saida = [0.0] * n
+    seno = _TABELA_SENO
+    for i in range(n):
+        b = i // bloco
+        # saídas dos operadores com modulação de fase (ciclos)
+        mod = [0.0, 0.0, 0.0, 0.0]
+        if alg == 0:
+            mod[1] = None  # preenchido em cadeia abaixo
+        o = [0.0, 0.0, 0.0, 0.0]
+        # op1 (com feedback)
+        o[0] = envs[0][b] * seno[int((fases[0] + fb_gain
+                                       * anterior1) * 8192)
+                                 & 8191]
+        anterior1 = o[0]
+        if alg == 0:
+            o[1] = envs[1][b] * seno[int((fases[1] + _PROFUNDIDADE_FM
+                                           * o[0] / 6.283185307)
+                                          * 8192) & 8191]
+            o[2] = envs[2][b] * seno[int((fases[2] + _PROFUNDIDADE_FM
+                                           * o[1] / 6.283185307)
+                                          * 8192) & 8191]
+            o[3] = envs[3][b] * seno[int((fases[3] + _PROFUNDIDADE_FM
+                                           * o[2] / 6.283185307)
+                                          * 8192) & 8191]
+        elif alg == 1:
+            o[1] = envs[1][b] * seno[int(fases[1] * 8192) & 8191]
+            m = _PROFUNDIDADE_FM * (o[0] + o[1]) / 6.283185307
+            o[2] = envs[2][b] * seno[int((fases[2] + m) * 8192)
+                                      & 8191]
+            o[3] = envs[3][b] * seno[int((fases[3]
+                                           + _PROFUNDIDADE_FM * o[2]
+                                           / 6.283185307) * 8192)
+                                      & 8191]
+        elif alg == 2:
+            o[1] = envs[1][b] * seno[int(fases[1] * 8192) & 8191]
+            o[2] = envs[2][b] * seno[int((fases[2]
+                                           + _PROFUNDIDADE_FM * o[1]
+                                           / 6.283185307) * 8192)
+                                      & 8191]
+            m = _PROFUNDIDADE_FM * (o[0] + o[2]) / 6.283185307
+            o[3] = envs[3][b] * seno[int((fases[3] + m) * 8192)
+                                      & 8191]
+        elif alg == 3:
+            o[1] = envs[1][b] * seno[int((fases[1]
+                                           + _PROFUNDIDADE_FM * o[0]
+                                           / 6.283185307) * 8192)
+                                      & 8191]
+            o[2] = envs[2][b] * seno[int(fases[2] * 8192) & 8191]
+            m = _PROFUNDIDADE_FM * (o[1] + o[2]) / 6.283185307
+            o[3] = envs[3][b] * seno[int((fases[3] + m) * 8192)
+                                      & 8191]
+        elif alg == 4:
+            o[1] = envs[1][b] * seno[int((fases[1]
+                                           + _PROFUNDIDADE_FM * o[0]
+                                           / 6.283185307) * 8192)
+                                      & 8191]
+            o[2] = envs[2][b] * seno[int(fases[2] * 8192) & 8191]
+            o[3] = envs[3][b] * seno[int((fases[3]
+                                           + _PROFUNDIDADE_FM * o[2]
+                                           / 6.283185307) * 8192)
+                                      & 8191]
+        elif alg == 5:
+            m = _PROFUNDIDADE_FM * o[0] / 6.283185307
+            for k in (1, 2, 3):
+                o[k] = envs[k][b] * seno[int((fases[k] + m) * 8192)
+                                          & 8191]
+        elif alg == 6:
+            o[1] = envs[1][b] * seno[int((fases[1]
+                                           + _PROFUNDIDADE_FM * o[0]
+                                           / 6.283185307) * 8192)
+                                      & 8191]
+            o[2] = envs[2][b] * seno[int(fases[2] * 8192) & 8191]
+            o[3] = envs[3][b] * seno[int(fases[3] * 8192) & 8191]
+        else:
+            for k in (1, 2, 3):
+                o[k] = envs[k][b] * seno[int(fases[k] * 8192)
+                                          & 8191]
+        saida[i] = sum(o[k] for k in carriers) / len(carriers)
+        for k in range(4):
+            fases[k] += incs[k]
+            if fases[k] >= 1.0:
+                fases[k] -= int(fases[k])
+    if sustenta:
+        # loop em ciclos inteiros da fundamental, trecho final
+        ciclos = max(1, int(round(freq * 0.6)))
+        comp_loop = int(round(ciclos / freq * taxa))
+        loop_fim = n
+        loop_ini = max(0, n - comp_loop)
+        return saida, loop_ini, loop_fim
+    # corta o silêncio final
+    ultimo = n
+    while ultimo > 0 and abs(saida[ultimo - 1]) < 0.0003:
+        ultimo -= 1
+    return saida[:max(ultimo, taxa // 10)], 0, 0
+
+
+def _render_quadrada(pitch, taxa=22050):
+    freq = 440.0 * (2.0 ** ((pitch - 69) / 12.0))
+    n = taxa
+    saida = [0.55 if (i * freq / taxa) % 1.0 < 0.5 else -0.55
+             for i in range(n)]
+    ciclos = max(1, int(round(freq * 0.5)))
+    comp = int(round(ciclos / freq * taxa))
+    return saida, n - comp, n
+
+
+def _render_ruido(dur=0.6, taxa=22050, decaimento=18.0):
+    # LFSR estilo SN76489 (polinômio x^16+x^15+1), determinístico
+    estado = 0xACE1
+    saida = []
+    anterior = 0.0
+    for i in range(int(dur * taxa)):
+        bit = ((estado >> 0) ^ (estado >> 2)) & 1
+        estado = (estado >> 1) | (bit << 15)
+        v = 0.7 if estado & 1 else -0.7
+        v = v - anterior * 0.55      # realce de agudos simples
+        anterior = v
+        saida.append(v * math.exp(-decaimento * i / taxa))
+    return saida
+
+
+def _render_drum_sintetizado(tipo, taxa=22050):
+    """Bateria sintetizada quando o sample original não é
+    extraível da fonte (declarado na auditoria)."""
+    if tipo in ('kick', 'tom', 'tom_alto', 'tom_baixo'):
+        f0 = {'kick': 150.0, 'tom_alto': 220.0, 'tom': 165.0,
+              'tom_baixo': 120.0}[tipo]
+        dur = 0.35
+        saida = []
+        fase = 0.0
+        for i in range(int(dur * taxa)):
+            t = i / taxa
+            f = f0 * (0.45 + 0.55 * math.exp(-t * 28.0))
+            fase += f / taxa
+            saida.append(math.sin(2 * math.pi * fase)
+                         * math.exp(-t * 11.0) * 0.95)
+        return saida
+    if tipo == 'snare':
+        ruido = _render_ruido(0.25, taxa, 16.0)
+        return [r * 0.8 + math.sin(2 * math.pi * 190 * i / taxa)
+                * math.exp(-i / taxa * 30.0) * 0.5
+                for i, r in enumerate(ruido)]
+    if tipo == 'clap':
+        ruido = _render_ruido(0.35, taxa, 7.0)
+        return [r * (0.35 + 0.65 * abs(math.sin(
+            math.pi * i / taxa * 55.0))) for i, r in enumerate(ruido)]
+    return _render_ruido(0.12 if tipo == 'hat_fechado' else 0.5,
+                         taxa, 30.0 if tipo == 'hat_fechado'
+                         else 9.0)
+
+
+def _opm_texto(nome, patch):
+    alg, fb, ops = patch
+    linhas = ['@0 %s' % nome, 'LFO 0 0 0 0 0',
+              'CH 64 %d %d 0 0 120 0' % (alg, fb)]
+    for i, op in enumerate(ops):
+        dt, mul, tl, ar, dr, d2r, sl, rr = op[:8]
+        linhas.append('OP%d %d %d %d %d %d %d 0 %d %d 0 0'
+                      % (i + 1, ar, dr, d2r, rr, sl, tl, mul, dt))
+    return '\n'.join(linhas) + '\n'
+
+
+class BancoExato:
+    """Banco de instrumentos exatos compartilhável entre músicas.
+
+    Cada voz FM única vira um preset SF2 em banco próprio com o
+    número do programa GM da voz: com o SF2 soa o patch original;
+    num GM comum (sem banco) soa o programa GM certo. Bateria vai
+    no banco 128 (preset de percussão), teclas GM.
+    """
+
+    def __init__(self, nome='MD2MIDI instrumentos exatos'):
+        self.nome = nome
+        self.presets = []       # dicts melódicos
+        self._por_chave = {}
+        self.drums = {}         # tecla -> dict(nome, amostras, taxa, origem)
+        self._proximo_banco = 1
+
+    def registrar_fm(self, patch, programa_gm, nome):
+        chave = ('fm', _patch_chave(patch), programa_gm)
+        if chave in self._por_chave:
+            p = self._por_chave[chave]
+            return p['banco'], p['programa']
+        # banco = índice da voz dentro do seu programa GM:
+        # (banco, programa) único e banco <= 127 p/ CC0
+        banco = 1 + sum(1 for q in self.presets
+                        if q['programa'] == programa_gm)
+        if banco > 127:
+            raise ValueError('banco exato cheio p/ programa %d'
+                             % programa_gm)
+        p = dict(tipo='fm', patch=_patch_chave(patch),
+                 banco=banco, programa=programa_gm, nome=nome)
+        self.presets.append(p)
+        self._por_chave[chave] = p
+        return banco, programa_gm
+
+    def registrar_psg(self, programa_gm=80, nome='PSG quadrada'):
+        chave = ('psg', programa_gm)
+        if chave in self._por_chave:
+            p = self._por_chave[chave]
+            return p['banco'], p['programa']
+        banco = 1 + sum(1 for q in self.presets
+                        if q['programa'] == programa_gm)
+        p = dict(tipo='psg', patch=None, banco=banco,
+                 programa=programa_gm, nome=nome)
+        self.presets.append(p)
+        self._por_chave[chave] = p
+        return banco, programa_gm
+
+    def registrar_drum(self, tecla, nome, amostras=None,
+                       taxa=22050, origem='sintetizado',
+                       tipo='perc'):
+        if tecla not in self.drums:
+            self.drums[tecla] = dict(nome=nome, amostras=amostras,
+                                     taxa=taxa, origem=origem,
+                                     tipo=tipo)
+        return tecla
+
+    # -- SF2 ------------------------------------------------------
+    def _amostras_preset(self, preset):
+        """-> [(root, lo, hi, amostras, taxa, loop_ini, loop_fim)]"""
+        raizes = (36, 48, 60, 72, 84)
+        zonas = []
+        renders = []
+        for root in raizes:
+            if preset['tipo'] == 'fm':
+                amostras, li, lf = _render_fm(preset['patch'], root)
+            else:
+                amostras, li, lf = _render_quadrada(root)
+            renders.append((root, amostras, li, lf))
+        pico = max((abs(v) for _r, a, _li, _lf in renders
+                    for v in a), default=1.0) or 1.0
+        # ganho fixo: preserva o nível relativo da voz (TL dos
+        # carriers); só limita se estourar
+        ganho = min(9.0, 0.95 / pico)
+        if preset['tipo'] == 'psg':
+            ganho = 0.35
+        for idx, (root, amostras, li, lf) in enumerate(renders):
+            lo = 0 if idx == 0 else (raizes[idx - 1] + root) // 2 + 1
+            hi = 127 if idx == len(renders) - 1 else \
+                (root + raizes[idx + 1]) // 2
+            zonas.append((root, lo, hi,
+                          [v * ganho for v in amostras],
+                          22050, li, lf))
+        return zonas
+
+    def salvar_sf2(self, caminho):
+        amostras_todas = []     # (nome, dados int16, taxa, root, li, lf)
+        instrumentos = []       # (nome, [zonas])
+        presets_sf = []         # (nome, banco, programa, inst_idx)
+        for p in self.presets:
+            zonas = []
+            for root, lo, hi, dados, taxa, li, lf in \
+                    self._amostras_preset(p):
+                nome_s = ('%s r%d' % (p['nome'], root))[:20]
+                amostras_todas.append(
+                    (nome_s, dados, taxa, root, li, lf))
+                zonas.append((lo, hi, root,
+                              len(amostras_todas) - 1, bool(lf)))
+            instrumentos.append((p['nome'][:20], zonas))
+            presets_sf.append((p['nome'][:20], p['banco'],
+                               p['programa'], len(instrumentos) - 1))
+        if self.drums:
+            zonas = []
+            for tecla in sorted(self.drums):
+                d = self.drums[tecla]
+                dados = d['amostras']
+                if dados is None:
+                    dados = _render_drum_sintetizado(
+                        d.get('tipo', 'perc'), d['taxa'])
+                if d['origem'] == 'sintetizado':
+                    pico = max((abs(v) for v in dados),
+                               default=1.0) or 1.0
+                    dados = [v * 0.7 / pico for v in dados]
+                else:
+                    # sample original: preserva o nível relativo
+                    dados = [v * 0.55 for v in dados]
+                amostras_todas.append(
+                    (d['nome'][:20], dados, d['taxa'], tecla, 0, 0))
+                zonas.append((tecla, tecla, tecla,
+                              len(amostras_todas) - 1, False))
+            instrumentos.append(('Bateria exata', zonas))
+            presets_sf.append(('Bateria exata', 128, 0,
+                               len(instrumentos) - 1))
+        _escrever_sf2(caminho, self.nome, amostras_todas,
+                      instrumentos, presets_sf)
+        return caminho
+
+    def salvar_patches(self, pasta):
+        os.makedirs(pasta, exist_ok=True)
+        indice = []
+        for p in self.presets:
+            if p['tipo'] != 'fm':
+                continue
+            nome_arq = re.sub(r'[^A-Za-z0-9_.-]+', '-',
+                              p['nome']).strip('-') or 'voz'
+            nome_arq = 'banco%03d-prog%03d-%s.opm' % (
+                p['banco'], p['programa'], nome_arq)
+            with open(os.path.join(pasta, nome_arq), 'w',
+                      encoding='utf-8') as f:
+                f.write(_opm_texto(p['nome'], p['patch']))
+            indice.append(dict(arquivo=nome_arq, nome=p['nome'],
+                               banco=p['banco'],
+                               programa_gm=p['programa'],
+                               patch=dict(
+                                   algoritmo=p['patch'][0],
+                                   feedback=p['patch'][1],
+                                   operadores=[
+                                       dict(dt=o[0], mult=o[1],
+                                            tl=o[2], ar=o[3],
+                                            d1r=o[4], d2r=o[5],
+                                            sl=o[6], rr=o[7])
+                                       for o in p['patch'][2]])))
+        with open(os.path.join(pasta, 'indice.json'), 'w',
+                  encoding='utf-8') as f:
+            json.dump(indice, f, ensure_ascii=False, indent=2)
+        return indice
+
+
+def _chunk_sf2(tag, dados):
+    pad = b'\0' if len(dados) % 2 else b''
+    return tag + struct.pack('<I', len(dados)) + dados + pad
+
+
+def _lista_sf2(tipo, dados):
+    return _chunk_sf2(b'LIST', tipo + dados)
+
+
+def _escrever_sf2(caminho, nome, amostras, instrumentos, presets):
+    """SF2 mínimo e válido: presets -> instrumentos -> samples."""
+    # sdta: samples int16 concatenados + 46 zeros de guarda
+    smpl = bytearray()
+    cabecalhos = []
+    for nome_s, dados, taxa, root, li, lf in amostras:
+        ini = len(smpl) // 2
+        for v in dados:
+            smpl += struct.pack('<h', _clamp(v * 32767, -32768,
+                                             32767))
+        fim = len(smpl) // 2
+        smpl += b'\0' * 92
+        cabecalhos.append((nome_s, ini, fim,
+                           ini + li if lf else ini,
+                           ini + lf if lf else ini,
+                           taxa, root))
+    # pdta
+    phdr = bytearray()
+    pbag = bytearray()
+    pgen = bytearray()
+    for nome_p, banco, programa, inst_idx in presets:
+        phdr += struct.pack('<20sHHHIII', nome_p.encode()[:20]
+                            .ljust(20, b'\0'), programa, banco,
+                            len(pbag) // 4, 0, 0, 0)
+        pbag += struct.pack('<HH', len(pgen) // 4, 0)
+        pgen += struct.pack('<Hh', 41, inst_idx)  # instrument
+    phdr += struct.pack('<20sHHHIII', b'EOP'.ljust(20, b'\0'),
+                        0, 0, len(pbag) // 4, 0, 0, 0)
+    pbag += struct.pack('<HH', len(pgen) // 4, 0)
+    inst = bytearray()
+    ibag = bytearray()
+    igen = bytearray()
+    for nome_i, zonas in instrumentos:
+        inst += struct.pack('<20sH', nome_i.encode()[:20]
+                            .ljust(20, b'\0'), len(ibag) // 4)
+        for lo, hi, root, s_idx, loop in zonas:
+            ibag += struct.pack('<HH', len(igen) // 4, 0)
+            igen += struct.pack('<HBB', 43, lo, hi)     # keyRange
+            igen += struct.pack('<Hh', 58, root)        # rootKey
+            igen += struct.pack('<Hh', 38, -6000)       # release
+            if loop:
+                igen += struct.pack('<Hh', 54, 1)       # loop mode
+            igen += struct.pack('<Hh', 53, s_idx)       # sampleID
+    inst += struct.pack('<20sH', b'EOI'.ljust(20, b'\0'),
+                        len(ibag) // 4)
+    ibag += struct.pack('<HH', len(igen) // 4, 0)
+    shdr = bytearray()
+    for nome_s, ini, fim, li, lf, taxa, root in cabecalhos:
+        shdr += struct.pack('<20sIIIIIBbHH',
+                            nome_s.encode()[:20].ljust(20, b'\0'),
+                            ini, fim, li, lf, taxa, root, 0, 0, 1)
+    shdr += struct.pack('<20sIIIIIBbHH', b'EOS'.ljust(20, b'\0'),
+                        0, 0, 0, 0, 0, 0, 0, 0, 0)
+    info = b''.join([
+        _chunk_sf2(b'ifil', struct.pack('<HH', 2, 1)),
+        _chunk_sf2(b'isng', b'MD2MIDI\0'),
+        _chunk_sf2(b'INAM', nome.encode()[:255] + b'\0'),
+        _chunk_sf2(b'IENG', AUTOR.encode() + b'\0'),
+        _chunk_sf2(b'ICMT', ('Instrumentos exatos extraídos da '
+                             'fonte pelo MD2MIDI: patches FM '
+                             'originais renderizados, PSG e '
+                             'bateria. Programa = GM da voz; '
+                             'banco = voz original.').encode()
+                   + b'\0'),
+    ])
+    pdta = b''.join([
+        _chunk_sf2(b'phdr', bytes(phdr)),
+        _chunk_sf2(b'pbag', bytes(pbag)),
+        _chunk_sf2(b'pmod', b'\0' * 10),
+        _chunk_sf2(b'pgen', bytes(pgen)),
+        _chunk_sf2(b'inst', bytes(inst)),
+        _chunk_sf2(b'ibag', bytes(ibag)),
+        _chunk_sf2(b'imod', b'\0' * 10),
+        _chunk_sf2(b'igen', bytes(igen)),
+        _chunk_sf2(b'shdr', bytes(shdr)),
+    ])
+    corpo = (b'sfbk' + _lista_sf2(b'INFO', info)
+             + _lista_sf2(b'sdta', _chunk_sf2(b'smpl', bytes(smpl)))
+             + _lista_sf2(b'pdta', pdta))
+    with open(caminho, 'wb') as f:
+        f.write(b'RIFF' + struct.pack('<I', len(corpo)) + corpo)
+
+
+
+# Vozes SMPS conhecidas -> programa GM, validadas canal a canal
+# contra a referência VGM (Green Hill/Emerald Hill, fonte Hidden
+# Palace x VGM dos jogos): chave = (sha1[:12] do patch, função).
+# A mesma voz pode ser metais na melodia e piano elétrico na
+# harmonia; a função faz parte da correspondência.
+VOZES_CONHECIDAS = {
+    ('04827b158093', 'melodia'): (61, 'GHZ FM1 intro: metais'),
+    ('04827b158093', 'harmonia'): (4, 'GHZ FM3: piano elétrico'),
+    ('cd01a552d933', 'melodia'): (56, 'GHZ FM1: trompete'),
+    ('077f496abe22', 'melodia'): (56, 'GHZ FM1: trompete'),
+    ('077f496abe22', 'harmonia'): (4, 'GHZ FM3-5: piano elétrico'),
+    ('5e4e50f192f0', 'baixo'): (38, 'GHZ FM2/EHZ FM1: baixo synth'),
+    ('3371e07fa0a7', 'baixo'): (38, 'GHZ FM2: baixo synth'),
+    ('127b2f8dbdf4', 'harmonia'): (4, 'GHZ FM3-5: piano elétrico'),
+    ('1db52e79cf71', 'harmonia'): (4, 'GHZ FM4-5: piano elétrico'),
+    ('94f1a117e5d2', 'harmonia'): (48, 'GHZ FM3-4: cordas'),
+    ('8237f287c503', 'melodia'): (16, 'EHZ FM5 intro: órgão'),
+    ('8237f287c503', 'contramelodia'): (48, 'EHZ FM2-3: cordas'),
+    ('7da640fa4f94', 'melodia'): (61, 'EHZ FM5: metais'),
+    ('0b71d7171761', 'melodia'): (61, 'EHZ FM5: metais'),
+    ('0b71d7171761', 'contramelodia'): (61, 'EHZ FM4: metais'),
+    ('18d35833f290', 'melodia'): (61, 'EHZ FM5: metais'),
+    ('18d35833f290', 'contramelodia'): (61, 'EHZ FM2-4: metais'),
+    ('77a401a47360', 'contramelodia'): (48, 'EHZ FM2: cordas'),
+    ('726c40605cd9', 'contramelodia'): (48, 'EHZ FM2: cordas'),
+    ('6971610db461', 'contramelodia'): (61, 'EHZ FM2-3: metais'),
+    ('15ef82503f89', 'contramelodia'): (61, 'EHZ FM4: metais'),
+}
+
+def programa_gm_da_voz(patch, canal, nome_ins=''):
+    """Programa GM certo de uma voz FM, pela função do canal e
+    pela assinatura do patch (mesma regra validada contra VGM)."""
+    hash_patch = hashlib.sha1(
+        repr(_patch_chave(patch)).encode()).hexdigest()[:12]
+    conhecida = VOZES_CONHECIDAS.get(
+        (hash_patch, canal.get('funcao')))
+    if conhecida:
+        prog, descricao = conhecida
+        return prog, ('voz conhecida validada contra VGM: '
+                      + descricao)
+    dica = _dica(nome_ins, _DICAS_FAMILIA)
+    if dica and FAMILIA_PROGRAMA.get(dica) is not None:
+        return FAMILIA_PROGRAMA[dica], (
+            'nome do instrumento "%s" manda' % nome_ins)
+    copia = dict(canal)
+    copia['patch'] = patch
+    fam, _dist, conf = familia_do_patch(patch)
+    copia['familia'] = fam
+    copia['confianca'] = conf
+    copia['programa'] = FAMILIA_PROGRAMA.get(fam) or 80
+    copia.pop('motivo_patch', None)
+    ajustar_instrumento(copia)
+    return copia.get('programa', 80), copia.get('motivo_patch', '')
+
+
+def extrair_dac_vgm(caminho):
+    """Extrai os samples DAC originais de um .vgm/.vgz: segmentos
+    do bloco PCM tocados via seek+play, com a taxa real de cada
+    hit. -> [dict(inicio_seg, offset, amostras float, taxa)]"""
+    raw = open(caminho, 'rb').read()
+    if raw[:2] == b'\x1f\x8b':
+        raw = gzip.decompress(raw)
+    if raw[:4] != b'Vgm ':
+        raise ValueError('não é VGM: %s' % caminho)
+    data_off = struct.unpack_from('<I', raw, 0x34)[0]
+    pos = 0x34 + data_off if data_off else 0x40
+    bloco = b''
+    seek = 0
+    tempo = 0            # amostras a 44100 Hz
+    segmentos = []
+    atual = None
+    while pos < len(raw):
+        cmd = raw[pos]
+        pos += 1
+        if cmd == 0x66:
+            break
+        elif cmd == 0x67:
+            tipo = raw[pos + 1]
+            tam = struct.unpack_from('<I', raw, pos + 2)[0]
+            if tipo == 0:
+                bloco = raw[pos + 6:pos + 6 + tam]
+            pos += 6 + tam
+        elif cmd == 0xE0:
+            seek = struct.unpack_from('<I', raw, pos)[0]
+            pos += 4
+            atual = None
+        elif 0x80 <= cmd <= 0x8F:
+            espera = cmd & 0x0F
+            if seek < len(bloco):
+                if atual is None or atual['offset_fim'] != seek:
+                    atual = dict(inicio_seg=tempo / 44100.0,
+                                 offset=seek, offset_fim=seek,
+                                 bytes=bytearray(), esperas=[])
+                    segmentos.append(atual)
+                atual['bytes'].append(bloco[seek])
+                atual['esperas'].append(espera)
+                atual['offset_fim'] = seek + 1
+            seek += 1
+            tempo += espera
+        elif cmd == 0x61:
+            tempo += struct.unpack_from('<H', raw, pos)[0]
+            pos += 2
+            atual = None
+        elif cmd == 0x62:
+            tempo += 735
+            atual = None
+        elif cmd == 0x63:
+            tempo += 882
+            atual = None
+        elif 0x70 <= cmd <= 0x7F:
+            tempo += (cmd & 0x0F) + 1
+        elif cmd in (0x52, 0x53):
+            pos += 2
+        elif cmd == 0x50:
+            pos += 1
+        elif cmd == 0x4F:
+            pos += 1
+        elif cmd in (0x51, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59,
+                     0x5A, 0x5B, 0x5C, 0x5D, 0x5E, 0x5F):
+            pos += 2
+        elif cmd in (0xA0, 0xB0, 0xB1, 0xB2, 0xB3, 0xB4, 0xB5,
+                     0xB6, 0xB7, 0xB8, 0xB9, 0xBA, 0xBB, 0xBC,
+                     0xBD, 0xBE, 0xBF, 0xC0, 0xC1, 0xC2, 0xC3,
+                     0xC4, 0xC5, 0xC6, 0xC7, 0xC8, 0xC9, 0xCA,
+                     0xCB, 0xCC, 0xCD, 0xCE, 0xCF, 0xD0, 0xD1,
+                     0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7, 0xD8,
+                     0xD9, 0xDA, 0xDB, 0xDC, 0xDD, 0xDE, 0xDF):
+            pos += 2 if cmd < 0xC0 else 3
+        elif cmd in (0x90, 0x91, 0x92, 0x93, 0x94, 0x95):
+            pos += {0x90: 4, 0x91: 4, 0x92: 5, 0x93: 10,
+                    0x94: 1, 0x95: 4}[cmd]
+        else:
+            break
+    saida = []
+    for seg in segmentos:
+        dados = seg['bytes']
+        if len(dados) < 32:
+            continue
+        dur = sum(seg['esperas']) / 44100.0
+        taxa = int(round(len(dados) / dur)) if dur else 8000
+        saida.append(dict(
+            inicio_seg=seg['inicio_seg'], offset=seg['offset'],
+            amostras=[(b - 128) / 128.0 for b in dados],
+            taxa=max(4000, min(44100, taxa))))
+    return saida
+
+
 # ------------------------------------------------------------------
 # Montagem final + auditoria + CLI (espelho do MID2MD)
 # ------------------------------------------------------------------
 
 def converter(entrada, saida, titulo=None, bpm_forcado=None,
-              compasso_forcado=None, unidades_forcadas=None):
+              compasso_forcado=None, unidades_forcadas=None,
+              banco_exato=None, exatos=False):
     ext = os.path.splitext(entrada)[1].lower()
     if ext == '.fur':
         musica = ler_fur(entrada)
@@ -2969,6 +3625,95 @@ def converter(entrada, saida, titulo=None, bpm_forcado=None,
     classificar(canais, musica['duracao_beats'])
     for c in canais:
         ajustar_instrumento(c)
+    exatos = exatos or banco_exato is not None
+    if exatos and banco_exato is None:
+        banco_exato = BancoExato(titulo)
+    # instrumento por voz: programa GM certo de cada voz usada
+    # (troca de programa quando a voz muda) e, no modo exato,
+    # banco SF2 próprio por voz com o patch original
+    for c in canais:
+        c['vozes_usadas'] = []
+        if c.get('bateria'):
+            tipos = []
+            for n in c['notas']:
+                tipo = n.get('drum')
+                if not tipo:
+                    tipo = {v: k for k, v in DRUM.items()}.get(
+                        n['pitch'], 'perc')
+                    n['drum'] = tipo
+                if tipo not in tipos:
+                    tipos.append(tipo)
+            c['tipos_bateria'] = tipos
+            if exatos:
+                c['bateria_exata'] = True
+                for tipo in tipos:
+                    tecla = DRUM.get(tipo, 75)
+                    if c['tipo'] == 'noise':
+                        banco_exato.registrar_drum(
+                            tecla, 'PSG noise %s' % tipo,
+                            amostras=_render_ruido(
+                                0.12 if tipo == 'hat_fechado'
+                                else 0.5, 22050,
+                                30.0 if tipo == 'hat_fechado'
+                                else 9.0),
+                            origem='PSG noise (LFSR SN76489)',
+                            tipo=tipo)
+                    else:
+                        banco_exato.registrar_drum(
+                            tecla, 'DAC %s' % tipo, tipo=tipo)
+            continue
+        eventos = []
+        vistos = {}
+        notas_por_prog = Counter()
+        for n in sorted(c['notas'], key=lambda x: x['ini']):
+            patch = n.get('patch')
+            voz = n.get('voz')
+            if patch is None and voz is not None \
+                    and c.get('vozes') \
+                    and 0 <= voz < len(c['vozes']):
+                patch = c['vozes'][voz]
+            if c['tipo'] == 'psg':
+                chave = ('psg',)
+                if chave not in vistos:
+                    banco, prog = (banco_exato.registrar_psg()
+                                   if exatos else (0, 80))
+                    vistos[chave] = (banco, prog)
+                    c['vozes_usadas'].append(dict(
+                        voz='PSG', banco=banco, programa_gm=prog,
+                        instrumento=NOMES_GM[prog]))
+            elif patch:
+                chave = (_patch_chave(patch),
+                         n.get('ins_nome', ''))
+                if chave not in vistos:
+                    prog, motivo = programa_gm_da_voz(
+                        patch, c, n.get('ins_nome', ''))
+                    nome_voz = '%s %s voz%s' % (
+                        titulo, c['curto'],
+                        ('%02X' % voz) if voz is not None
+                        else 'FM')
+                    banco, prog = (banco_exato.registrar_fm(
+                        patch, prog, nome_voz)
+                        if exatos else (0, prog))
+                    vistos[chave] = (banco, prog)
+                    c['vozes_usadas'].append(dict(
+                        voz=voz, banco=banco, programa_gm=prog,
+                        instrumento=NOMES_GM[prog],
+                        motivo=motivo,
+                        patch=dict(algoritmo=patch[0],
+                                   feedback=patch[1])))
+            else:
+                chave = ('sem-patch',)
+                if chave not in vistos:
+                    vistos[chave] = (0, c.get('programa', 80))
+            banco, prog = vistos[chave]
+            notas_por_prog[prog] += 1
+            if not eventos or eventos[-1][1:] != (banco, prog):
+                eventos.append((max(0.0, n['ini'] - 0.001),
+                                banco, prog))
+        if eventos:
+            c['eventos_programa'] = eventos
+            # programa dominante continua no campo clássico
+            c['programa'] = notas_por_prog.most_common(1)[0][0]
     # canais MIDI: melódicos fora do 10, bateria no 10 (uma
     # trilha por canal de origem, como pedido)
     livres = [c for c in range(16) if c != 9]
@@ -3012,12 +3757,30 @@ def converter(entrada, saida, titulo=None, bpm_forcado=None,
             confianca=c.get('confianca'),
             canal_midi=c['canal_midi'] + 1,
             pan=c.get('pan', 64), notas=len(c['notas']),
+            vozes_usadas=c.get('vozes_usadas', []),
+            tipos_bateria=c.get('tipos_bateria', []),
             stats=c['stats']) for c in canais],
+        instrumentos_exatos=dict(
+            ativo=bool(exatos),
+            banco_sf2=(banco_exato.nome if exatos else None),
+            presets=(len(banco_exato.presets) if exatos else 0),
+            bateria=(dict((str(k), dict(
+                nome=v['nome'], origem=v['origem']))
+                for k, v in banco_exato.drums.items())
+                if exatos else {})),
         notas_total=sum(len(c['notas']) for c in canais),
         perdas=dict(musica['perdas']),
         limites=[
-            'Timbre FM exato não cabe em GM: o programa é o '
-            'vizinho mais próximo pela família do patch.',
+            ('Com o SF2 exato, cada voz FM soa com o patch '
+             'original renderizado (multisample por oitava; '
+             'envelope longo e pitch bend são aproximações do '
+             'sample). Sem o SF2, o programa GM de cada voz é '
+             'o instrumento GM correspondente à função e à '
+             'assinatura do patch.' if exatos else
+             'Sem --instrumentos-exatos, cada voz FM vira o '
+             'programa GM correspondente à função e à '
+             'assinatura do patch; o timbre exato vai no SF2 '
+             'do modo exato.'),
             'Efeitos de tracker/driver sem equivalente MIDI são '
             'contados em "perdas", não fingidos.',
             'DualPCM mistura 2 canais PCM num DAC só: no .vgm a '
@@ -3059,6 +3822,16 @@ def main(argv=None):
                     help='força o compasso, ex.: 4/4, 3/4, 6/8')
     ap.add_argument('--sem-auditoria', action='store_true',
                     help='não grava o auditoria.json ao lado')
+    ap.add_argument('--instrumentos-exatos', action='store_true',
+                    help='gera SF2 com os patches FM originais '
+                    '(banco por voz, programa = GM da voz) e '
+                    'patches .opm editáveis ao lado do .mid')
+    ap.add_argument('--sf2', default=None,
+                    help='caminho do .sf2 exato (padrão: '
+                    '<nome>-exatos.sf2)')
+    ap.add_argument('--patches', default=None,
+                    help='pasta dos patches .opm (padrão: '
+                    '<nome>-patches/)')
     args = ap.parse_args(argv)
     saida = args.saida
     if not saida:
@@ -3068,11 +3841,16 @@ def main(argv=None):
     if args.compasso:
         num, den = args.compasso.split('/')
         compasso = (int(num), int(den))
+    banco_exato = None
+    if args.instrumentos_exatos or args.sf2 or args.patches:
+        banco_exato = BancoExato(
+            os.path.splitext(os.path.basename(saida))[0])
     try:
         auditoria = converter(
             args.entrada, saida, titulo=args.titulo,
             bpm_forcado=args.bpm, compasso_forcado=compasso,
-            unidades_forcadas=args.unidades_por_seminima)
+            unidades_forcadas=args.unidades_por_seminima,
+            banco_exato=banco_exato)
     except (ValueError, OSError) as e:
         print('MD2MIDI: %s' % e, file=sys.stderr)
         return 1
@@ -3080,6 +3858,17 @@ def main(argv=None):
         caminho_aud = os.path.splitext(saida)[0] + '-auditoria.json'
         with open(caminho_aud, 'w', encoding='utf-8') as f:
             json.dump(auditoria, f, ensure_ascii=False, indent=2)
+    if banco_exato is not None:
+        caminho_sf2 = args.sf2 or (
+            os.path.splitext(saida)[0] + '-exatos.sf2')
+        banco_exato.salvar_sf2(caminho_sf2)
+        pasta_patches = args.patches or (
+            os.path.splitext(saida)[0] + '-patches')
+        banco_exato.salvar_patches(pasta_patches)
+        print('MD2MIDI: SF2 exato -> %s (%d presets, %d drums); '
+              'patches .opm -> %s'
+              % (caminho_sf2, len(banco_exato.presets),
+                 len(banco_exato.drums), pasta_patches))
     print('MD2MIDI: %s -> %s (%d notas, %d trilhas, %.1f BPM)'
           % (args.entrada, saida, auditoria['notas_total'],
              len(auditoria['canais']),

@@ -6,6 +6,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [Português abaixo](#português).
 
+## [Unreleased]
+
+### Fixed
+
+- **Original SMPS `.s` Sonic 1 source** (HEGSNG): `PUBLIC`/`SET`
+  directives, hex literals like `E8H`, named macro parameters,
+  symbol/macro definitions from `INCLUDE` libraries, Sonic 1
+  tempo formula detection, and parameterless `$F9` pan command
+  no longer stop the channel.
+
+## [Não lançado]
+
+### Corrigido
+
+- **Fonte SMPS original `.s` do Sonic 1** (HEGSNG): diretivas
+  `PUBLIC`/`SET`, hexadecimais como `E8H`, parâmetros nomeados
+  de macro, definições de símbolos/macros dos `INCLUDE`,
+  detecção da fórmula de tempo do Sonic 1 e comando de pan
+  `$F9` sem parâmetro não param mais o canal.
+
 ## [0.3.0] - 2026-12-28
 
 ### Added

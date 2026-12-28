@@ -2307,7 +2307,7 @@ def _simbolos_smps_original():
 
 
 _TOKEN_EXPR = re.compile(
-    r'\s*(?:(\$[0-9A-Fa-f]+)|(\d[0-9A-Fa-f]*[Hh])|(%[01]+)'
+    r'\s*(?:(\$[0-9A-Fa-f]+)|([0-9][0-9A-Fa-f]*[Hh]|[A-Fa-f][0-9A-Fa-f]*[Hh])|(%[01]+)'
     r'|(\d+)|([A-Za-z_][\w]*)|(.))')
 
 
@@ -2463,7 +2463,7 @@ def _montar_fonte_smps_original(texto):
         chave = palavra.upper()
         # definição: NOME EQU expr / NOME = expr / NOME equ $
         if resto and resto.split(None, 1)[0].upper() in (
-                'EQU', '='):
+                'EQU', '=', 'SET'):
             expr = resto.split(None, 1)[1].strip() \
                 if len(resto.split(None, 1)) > 1 else ''
             if expr == '$':
@@ -2478,16 +2478,24 @@ def _montar_fonte_smps_original(texto):
             return
         args = [a.strip() for a in resto.split(',')] if resto \
             else []
-        if chave in macros:
-            corpo = macros[chave]
+        if chave in macros and chave not in (
+                'TDW', 'JDW', 'DW', 'DB', 'DEFB', 'MCALL',
+                'CNF', 'MD', 'RSAR', 'D1R', 'D2R', 'RRL',
+                'TL', 'VDB', 'RDB'):
+            params, corpo = macros[chave]
             for corpo_linha in corpo:
                 expandida = corpo_linha
                 for i, arg in enumerate(args, 1):
                     expandida = expandida.replace(
                         '%%%d' % i, arg)
+                    if i <= len(params):
+                        expandida = re.sub(
+                            r'\b%s\b' % re.escape(params[i - 1]),
+                            arg, expandida)
                 processar(expandida, profundidade + 1)
             return
-        if chave == 'INCLUDE':
+        if chave in ('INCLUDE', 'PUBLIC', 'LIST', 'END', 'ORG',
+                     'SECTION', 'PAGE', 'TITLE'):
             return
         if chave in ('DB', 'DEFB'):
             emitir(valores(args))
@@ -2542,8 +2550,8 @@ def _montar_fonte_smps_original(texto):
         linha = linhas[i]
         i += 1
         limpa = linha.split(';')[0].strip()
-        m = re.match(r'^([A-Za-z_][\w]*)\s+MACRO\b', limpa,
-                     re.IGNORECASE)
+        m = re.match(r'^([A-Za-z_][\w]*)\s+MACRO\b\s*(.*)$',
+                     limpa, re.IGNORECASE)
         if m:
             corpo = []
             while i < len(linhas) and \
@@ -2552,7 +2560,9 @@ def _montar_fonte_smps_original(texto):
                 corpo.append(linhas[i])
                 i += 1
             i += 1                    # pula o ENDM
-            macros[m.group(1).upper()] = corpo
+            params = [a.strip() for a in
+                      m.group(2).split(',') if a.strip()]
+            macros[m.group(1).upper()] = (params, corpo)
             continue
         m = re.match(r'^IF\s+(.+)$', limpa, re.IGNORECASE)
         if m:
@@ -2794,6 +2804,13 @@ def _executar_canal_bytes(dados, ponteiros, rotulos, inicio,
                 break
             pilha.append(pc)
             pc = alvo
+        elif b in (0xF9, 0xFA, 0xFD):
+            # sem parâmetro no fonte original (ex.: RRL_FM0_0FH
+            # = $F9, pan FM0 do Sonic 1)
+            perdas['comando_sem_parametro_%02x' % b] += 1
+        elif b in (0xFB, 0xFC):
+            perdas['comando_1param_%02x' % b] += 1
+            pc += 1
         else:
             perdas['comando_desconhecido_%02x' % b] += 1
             # parâmetros desconhecidos: para não dessincronizar
@@ -2809,6 +2826,39 @@ def _executar_canal_bytes(dados, ponteiros, rotulos, inicio,
 def ler_smps_original(caminho, upb_forcado=None):
     texto = open(caminho, encoding='utf-8',
                  errors='replace').read()
+    # includes do fonte original (HEGeq/HEGmcr/HEGtb.LIB):
+    # só definições EQU/SET e macros, sem emitir tabelas
+    import os
+    defs = []
+    for nome_inc in re.findall(r'(?im)^\s*include\s+(\S+)',
+                               texto):
+        pasta = os.path.dirname(os.path.abspath(caminho))
+        alvo = None
+        for cand in os.listdir(pasta):
+            if cand.upper() == nome_inc.upper():
+                alvo = os.path.join(pasta, cand)
+                break
+        if not alvo:
+            continue
+        linhas_inc = open(alvo, encoding='utf-8',
+                          errors='replace').read().splitlines()
+        j = 0
+        while j < len(linhas_inc):
+            l = linhas_inc[j].split(';')[0].strip()
+            if re.match(r'^[A-Za-z_][\w]*\s+MACRO\b', l,
+                        re.IGNORECASE):
+                defs.append(linhas_inc[j]); j += 1
+                while j < len(linhas_inc) and \
+                        linhas_inc[j].split(';')[0].strip().upper() != 'ENDM':
+                    defs.append(linhas_inc[j]); j += 1
+                if j < len(linhas_inc):
+                    defs.append(linhas_inc[j])
+            elif re.match(r'^[A-Za-z_][\w]*\s+(EQU|SET|=)\s',
+                          l, re.IGNORECASE):
+                defs.append(linhas_inc[j])
+            j += 1
+    if defs:
+        texto = '\n'.join(defs) + '\n' + texto
     dados, ponteiros, rotulos = _montar_fonte_smps_original(
         texto)
     if not ponteiros:
@@ -2876,11 +2926,14 @@ def ler_smps_original(caminho, upb_forcado=None):
     brutos = _expandir_canais(cabecalhos, executar, perdas)
     if not any(res['notas'] for _c, res in brutos):
         raise ValueError('nenhuma nota no .s %s' % caminho)
+    nome_base = os.path.basename(caminho).upper()
+    jogo = 1 if nome_base.startswith('HEG') else 2
     return _montar_smps(
-        brutos, vozes, 2, divider, tempo, n_fm, n_psg, perdas,
+        brutos, vozes, jogo, divider, tempo, n_fm, n_psg, perdas,
         os.path.splitext(os.path.basename(caminho))[0],
         formato='smps-original', rotulo='SMPS original',
-        driver='SMPS Z80 (fonte original)',
+        driver=('SMPS 68k (fonte original)' if jogo == 1
+                else 'SMPS Z80 (fonte original)'),
         upb_forcado=upb_forcado)
 
 

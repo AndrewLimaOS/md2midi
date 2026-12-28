@@ -1,0 +1,228 @@
+# MD2MIDI
+
+**Sega Genesis / Mega Drive music back to MIDI** — the inverse of
+[MID2MD](https://github.com/AndrewLimaOS/mid2md), with the same
+instrumental and distributive care.
+
+MD2MIDI reads Mega Drive music and writes a format-1 `.mid`, one
+track per channel, where each channel is classified by musical
+function and given the closest General MIDI instrument:
+
+- **Inputs**: Furnace `.fur` (YM2612 DualPCM or classic + SN76489
+  PSG), `.vgm`/`.vgz` (YM2612 + SN76489 register logs, including
+  DualPCM), and Sonic 1 SMPS `.bin`.
+- **Function classification**: every FM/PSG/PCM channel is
+  classified as melody, counter-melody, bass, harmony, arpeggio,
+  rhythm or drums from its notes, register, density and patch —
+  the same distributive concern MID2MD applies in the other
+  direction.
+- **Instrument mapping**: each FM patch is matched back to the
+  nearest GM program by comparing all 4 operators against the
+  same family→patch table MID2MD uses for GM→FM. PSG square
+  becomes lead square; noise and PCM/DAC become GM drums on
+  channel 10 (kick/snare/tom/hat/crash identified by sample
+  name, pattern, or DAC waveform).
+- **Pan, volume and velocity** are translated; **tempo and time
+  signature** are estimated and declared in the audit.
+- **Audit JSON** in the spirit of MID2MD: per-channel decisions,
+  confidence, and what is lost (exact FM timbre does not fit in
+  GM; tracker/driver effects without a MIDI equivalent are
+  counted, never faked).
+
+Author: **Andrew Lima** · License: MIT · Changelog:
+[CHANGELOG.md](CHANGELOG.md) (current: v0.1.0)
+
+> **AI assistance notice**: MD2MIDI is a project by Andrew Lima,
+> developed with AI assistance (Muse). The ideas, rules,
+> decisions and final verdict are his.
+
+## Usage
+
+Requires Python 3 (standard library only).
+
+```sh
+python3 md2midi.py song.fur                  # -> song-md2midi.mid + audit
+python3 md2midi.py song.vgz -o song.mid
+python3 md2midi.py song.bin --bpm 150 --compasso 4/4
+```
+
+Or drag a `.fur`/`.vgm`/`.vgz`/SMPS `.bin` onto `MD2MIDI.bat`
+(Windows), `MD2MIDI.command` (macOS) or `md2midi.sh` (Linux).
+
+Options: `-o/--saida`, `--titulo`, `--bpm` (force tempo),
+`--compasso` (force time signature, e.g. `3/4`), `--sem-auditoria`.
+
+## How each input is read
+
+- **`.fur`**: patterns, instruments and samples are read directly.
+  Channel names and instrument names ("FM lead", "Kick … (PCM1)")
+  are used as hints; the FM patch still goes through distance
+  matching. DualPCM channels arrive already separated, so drums
+  are exact. Tempo comes from the module's ticks-per-second.
+- **`.vgm`/`.vgz`**: the register log is replayed. FM notes come
+  from key-on/key-off + F-number/block frequency, the patch from
+  the register state at key-on, pan from register `0xB4`, PSG
+  from period/volume. Frequency changes under a held note become
+  pitch bend (up to ±2 semitones). The DAC — where DualPCM lives,
+  two PCM channels mixed into one — is analyzed for onsets, and
+  kick vs snare is separated by zero-crossing rate. Tempo is the
+  sixteenth-note grid that best quantizes the onsets.
+- **SMPS `.bin`** (Sonic 1 driver): header, channel streams and
+  FM voices are parsed; DAC sample IDs map to GM drums, the
+  noise PSG becomes hi-hat, tempo comes from the driver's
+  frames-per-unit at 60 Hz. Loops are not expanded (counted in
+  the audit).
+
+## Round-trip results (2026-12-28)
+
+Measured against the original MIDIs that MID2MD arranged
+(onset-in-sixteenths + pitch, precision/recall):
+
+| Case | Melody | Bass | Drums |
+|---|---|---|---|
+| Original example "Vidro e Sol", `.fur` | 31/31 (100%) | 32/32 (100%) | kick 100%, snare/hat recall 100% |
+| Game track, `.fur` | 97/97 (100%) | 248/248 (100%) | 718/738 (97.3%) |
+| Game track, `.vgz` | 97/97 (100%) | 248/248 (100%) | recall 93.9%, precision 90.1% |
+| Game track, SMPS `.bin` | 97/97 (100%) | 248/248 (100%) | 718/738 (97.3%) |
+
+Full loop MIDI → MID2MD → MD2MIDI → MID2MD also works: the
+recovered MIDI re-arranges with 100% complete triads on strong
+beats for the example song. Note that a recovered MIDI only
+contains what survived the Mega Drive arrangement (11 channels),
+not the original's full polyphony — that thinning is MID2MD's
+arrangement decision, declared in its audit, not a loss here.
+
+Demo: [`exemplos/`](exemplos/) has the original example's `.fur`
+and the `.mid` MD2MIDI recovered from it, with its audit.
+
+## Honest limits
+
+- Exact FM timbre does not fit in GM: the program is the nearest
+  neighbour by patch family, with confidence in the audit.
+- DualPCM mixes two PCM channels into one DAC: in `.vgm` the
+  kick/snare split is a waveform heuristic (toms may merge into
+  snare); in `.fur` the channels are separate and exact.
+- Tempo/time signature are estimated from the grid and declared;
+  force them with `--bpm`/`--compasso` when you know better.
+- SMPS support targets the Sonic 1 driver layout; other drivers
+  (Sonic 2/3K, GEMS, Echo…) are future work, as are `.vgm` files
+  with other chips (counted in the audit, ignored).
+
+---
+
+# MD2MIDI (Português)
+
+**Música de Mega Drive / Sega Genesis de volta para MIDI** — o
+inverso do [MID2MD](https://github.com/AndrewLimaOS/mid2md), com
+a mesma preocupação instrumental e distributiva.
+
+O MD2MIDI lê música de Mega Drive e escreve um `.mid` formato 1,
+uma trilha por canal, onde cada canal é classificado por função
+musical e recebe o instrumento General MIDI mais próximo:
+
+- **Entradas**: `.fur` do Furnace (YM2612 DualPCM ou clássico +
+  PSG SN76489), `.vgm`/`.vgz` (log de registradores YM2612 +
+  SN76489, incluindo DualPCM) e `.bin` SMPS do Sonic 1.
+- **Classificação por função**: cada canal FM/PSG/PCM é
+  classificado como melodia, contramelodia, baixo, harmonia,
+  arpejo, rítmica ou bateria pelas notas, registro, densidade e
+  patch — a mesma preocupação distributiva que o MID2MD aplica
+  no sentido contrário.
+- **Mapeamento instrumental**: cada patch FM volta para o
+  programa GM mais próximo comparando os 4 operadores com a
+  mesma tabela família→patch que o MID2MD usa no GM→FM. PSG
+  quadrada vira lead square; noise e PCM/DAC viram bateria GM
+  no canal 10 (kick/snare/tom/hat/crash identificados pelo nome
+  do sample, pelo padrão ou pela forma de onda do DAC).
+- **Pan, volume e velocity** traduzidos; **andamento e compasso**
+  estimados e declarados na auditoria.
+- **Auditoria JSON** no espírito do MID2MD: decisões por canal,
+  confiança e o que se perde (timbre FM exato não cabe em GM;
+  efeitos de tracker/driver sem equivalente MIDI são contados,
+  nunca fingidos).
+
+Autor: **Andrew Lima** · Licença: MIT · Changelog:
+[CHANGELOG.md](CHANGELOG.md) (atual: v0.1.0)
+
+> **Aviso de auxílio de IA**: o MD2MIDI é um projeto de Andrew
+> Lima, desenvolvido com auxílio de IA (Muse). As ideias, regras,
+> decisões e o veredito final são dele.
+
+## Uso
+
+Requer Python 3 (só biblioteca padrão).
+
+```sh
+python3 md2midi.py musica.fur                # -> musica-md2midi.mid + auditoria
+python3 md2midi.py musica.vgz -o musica.mid
+python3 md2midi.py musica.bin --bpm 150 --compasso 4/4
+```
+
+Ou arraste um `.fur`/`.vgm`/`.vgz`/`.bin` SMPS para o
+`MD2MIDI.bat` (Windows), `MD2MIDI.command` (macOS) ou
+`md2midi.sh` (Linux).
+
+Opções: `-o/--saida`, `--titulo`, `--bpm` (força o andamento),
+`--compasso` (força o compasso, ex.: `3/4`), `--sem-auditoria`.
+
+## Como cada entrada é lida
+
+- **`.fur`**: patterns, instrumentos e samples lidos direto.
+  Nomes de canal e instrumento ("FM lead", "Kick … (PCM1)")
+  servem de dica; o patch FM passa mesmo assim pelo casamento
+  por distância. Os canais DualPCM já vêm separados, então a
+  bateria é exata. O andamento vem dos ticks por segundo do
+  módulo.
+- **`.vgm`/`.vgz`**: o log de registradores é reproduzido. Notas
+  FM vêm de key-on/key-off + frequência F-number/bloco, o patch
+  do estado dos registradores no key-on, o pan do registrador
+  `0xB4`, o PSG de período/volume. Mudança de frequência com a
+  nota segurada vira pitch bend (até ±2 semitons). O DAC — onde
+  mora o DualPCM, dois canais PCM misturados num só — é
+  analisado em busca de onsets, e kick/snare se separam pela
+  taxa de cruzamentos de zero. O andamento é a grade de
+  semicolcheia que melhor quantiza os onsets.
+- **`.bin` SMPS** (driver Sonic 1): header, streams dos canais e
+  vozes FM analisados; IDs de sample do DAC viram bateria GM, o
+  PSG de noise vira hi-hat, o andamento vem dos frames por
+  unidade do driver a 60 Hz. Loops não são expandidos (contados
+  na auditoria).
+
+## Resultados de ida e volta (28/12/2026)
+
+Medidos contra os MIDIs originais que o MID2MD arranjou
+(onset em semicolcheia + pitch, precisão/recall):
+
+| Caso | Melodia | Baixo | Bateria |
+|---|---|---|---|
+| Exemplo original "Vidro e Sol", `.fur` | 31/31 (100%) | 32/32 (100%) | kick 100%, snare/hat recall 100% |
+| Música de jogo, `.fur` | 97/97 (100%) | 248/248 (100%) | 718/738 (97,3%) |
+| Música de jogo, `.vgz` | 97/97 (100%) | 248/248 (100%) | recall 93,9%, precisão 90,1% |
+| Música de jogo, SMPS `.bin` | 97/97 (100%) | 248/248 (100%) | 718/738 (97,3%) |
+
+O ciclo completo MIDI → MID2MD → MD2MIDI → MID2MD também
+funciona: o MIDI recuperado rearranja com tríade completa em
+100% dos tempos fortes na música de exemplo. Note que o MIDI
+recuperado só contém o que sobreviveu ao arranjo Mega Drive
+(11 canais), não a polifonia inteira do original — esse
+enxugamento é decisão de arranjo do MID2MD, declarada na
+auditoria dele, não uma perda daqui.
+
+Demonstração: [`exemplos/`](exemplos/) tem o `.fur` do exemplo
+original e o `.mid` que o MD2MIDI recuperou dele, com a
+auditoria.
+
+## Limites honestos
+
+- Timbre FM exato não cabe em GM: o programa é o vizinho mais
+  próximo pela família do patch, com confiança na auditoria.
+- O DualPCM mistura dois canais PCM num DAC só: no `.vgm` a
+  separação kick/snare é heurística pela forma de onda (tons
+  podem se fundir à caixa); no `.fur` os canais vêm separados e
+  exatos.
+- Andamento/compasso são estimados da grade e declarados; force
+  com `--bpm`/`--compasso` se souber melhor.
+- O suporte SMPS mira o layout do driver Sonic 1; outros
+  drivers (Sonic 2/3K, GEMS, Echo…) são trabalho futuro, assim
+  como `.vgm` com outros chips (contados na auditoria,
+  ignorados).

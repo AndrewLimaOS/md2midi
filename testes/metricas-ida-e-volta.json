@@ -1,0 +1,235 @@
+{
+  "vidro-e-sol .fur": {
+    "bpm_original": 132.000132000132,
+    "bpm_recuperado": 132.000132000132,
+    "melodia": {
+      "original": 31,
+      "recuperado": 31,
+      "acertos": 31,
+      "precisao": 1.0,
+      "recall": 1.0
+    },
+    "baixo": {
+      "original": 32,
+      "recuperado": 32,
+      "acertos": 32,
+      "precisao": 1.0,
+      "recall": 1.0
+    },
+    "bateria_total": {
+      "original": 72,
+      "recuperado": 88,
+      "acertos": 64,
+      "precisao": 0.727,
+      "recall": 0.889
+    },
+    "bateria_kick": {
+      "original": 16,
+      "recuperado": 16,
+      "acertos": 16,
+      "precisao": 1.0,
+      "recall": 1.0
+    },
+    "bateria_snare": {
+      "original": 16,
+      "recuperado": 24,
+      "acertos": 16,
+      "precisao": 0.667,
+      "recall": 1.0
+    },
+    "bateria_hat": {
+      "original": 32,
+      "recuperado": 48,
+      "acertos": 32,
+      "precisao": 0.667,
+      "recall": 1.0
+    },
+    "melodicas": {
+      "original": 87,
+      "recuperado": 247,
+      "acertos": 87,
+      "precisao": 0.352,
+      "recall": 1.0
+    }
+  },
+  "megville .fur": {
+    "bpm_original": 158.0003476007647,
+    "bpm_recuperado": 158.0003476007647,
+    "melodia": {
+      "original": 97,
+      "recuperado": 97,
+      "acertos": 97,
+      "precisao": 1.0,
+      "recall": 1.0
+    },
+    "baixo": {
+      "original": 248,
+      "recuperado": 248,
+      "acertos": 248,
+      "precisao": 1.0,
+      "recall": 1.0
+    },
+    "bateria_total": {
+      "original": 738,
+      "recuperado": 738,
+      "acertos": 718,
+      "precisao": 0.973,
+      "recall": 0.973
+    },
+    "bateria_kick": {
+      "original": 144,
+      "recuperado": 144,
+      "acertos": 144,
+      "precisao": 1.0,
+      "recall": 1.0
+    },
+    "bateria_snare": {
+      "original": 80,
+      "recuperado": 85,
+      "acertos": 80,
+      "precisao": 0.941,
+      "recall": 1.0
+    },
+    "bateria_hat": {
+      "original": 489,
+      "recuperado": 494,
+      "acertos": 489,
+      "precisao": 0.99,
+      "recall": 1.0
+    },
+    "bateria_tom": {
+      "original": 20,
+      "recuperado": 15,
+      "acertos": 15,
+      "precisao": 1.0,
+      "recall": 0.75
+    },
+    "melodicas": {
+      "original": 1656,
+      "recuperado": 872,
+      "acertos": 844,
+      "precisao": 0.968,
+      "recall": 0.51
+    }
+  },
+  "megville .vgz": {
+    "bpm_original": 158.0003476007647,
+    "bpm_recuperado": 157.999931533363,
+    "melodia": {
+      "original": 97,
+      "recuperado": 97,
+      "acertos": 97,
+      "precisao": 1.0,
+      "recall": 1.0
+    },
+    "baixo": {
+      "original": 248,
+      "recuperado": 249,
+      "acertos": 248,
+      "precisao": 0.996,
+      "recall": 1.0
+    },
+    "bateria_total": {
+      "original": 738,
+      "recuperado": 769,
+      "acertos": 693,
+      "precisao": 0.901,
+      "recall": 0.939
+    },
+    "bateria_kick": {
+      "original": 144,
+      "recuperado": 166,
+      "acertos": 131,
+      "precisao": 0.789,
+      "recall": 0.91
+    },
+    "bateria_snare": {
+      "original": 80,
+      "recuperado": 108,
+      "acertos": 73,
+      "precisao": 0.676,
+      "recall": 0.912
+    },
+    "bateria_hat": {
+      "original": 489,
+      "recuperado": 495,
+      "acertos": 489,
+      "precisao": 0.988,
+      "recall": 1.0
+    },
+    "bateria_tom": {
+      "original": 20,
+      "recuperado": 0,
+      "acertos": 0,
+      "precisao": 0.0,
+      "recall": 0.0
+    },
+    "melodicas": {
+      "original": 1656,
+      "recuperado": 892,
+      "acertos": 602,
+      "precisao": 0.675,
+      "recall": 0.364
+    }
+  },
+  "megville SMPS .bin": {
+    "bpm_original": 158.0003476007647,
+    "bpm_recuperado": 157.5001575001575,
+    "melodia": {
+      "original": 97,
+      "recuperado": 97,
+      "acertos": 97,
+      "precisao": 1.0,
+      "recall": 1.0
+    },
+    "baixo": {
+      "original": 248,
+      "recuperado": 248,
+      "acertos": 248,
+      "precisao": 1.0,
+      "recall": 1.0
+    },
+    "bateria_total": {
+      "original": 738,
+      "recuperado": 724,
+      "acertos": 718,
+      "precisao": 0.992,
+      "recall": 0.973
+    },
+    "bateria_kick": {
+      "original": 144,
+      "recuperado": 144,
+      "acertos": 144,
+      "precisao": 1.0,
+      "recall": 1.0
+    },
+    "bateria_snare": {
+      "original": 80,
+      "recuperado": 80,
+      "acertos": 80,
+      "precisao": 1.0,
+      "recall": 1.0
+    },
+    "bateria_hat": {
+      "original": 489,
+      "recuperado": 490,
+      "acertos": 489,
+      "precisao": 0.998,
+      "recall": 1.0
+    },
+    "bateria_tom": {
+      "original": 20,
+      "recuperado": 10,
+      "acertos": 10,
+      "precisao": 1.0,
+      "recall": 0.5
+    },
+    "melodicas": {
+      "original": 1656,
+      "recuperado": 774,
+      "acertos": 771,
+      "precisao": 0.996,
+      "recall": 0.466
+    }
+  }
+}

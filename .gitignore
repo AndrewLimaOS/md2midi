@@ -1,0 +1,4 @@
+__pycache__/
+# derivados de músicas de teste privadas: nunca vão p/ o repo
+testes/megville-*
+testes/volta-*/

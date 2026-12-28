@@ -1,0 +1,288 @@
+{
+  "ferramenta": "MD2MIDI",
+  "entrada": "vidro-e-sol-md.fur",
+  "saida": "vidro-e-sol-md2midi.mid",
+  "titulo": "Vidro e Sol (exemplo MID2MD)",
+  "autor": "Andrew Lima",
+  "fonte": {
+    "formato": "fur",
+    "versao_furnace": 219,
+    "chips": [
+      "0xBE",
+      "0x03"
+    ],
+    "titulo": "Vidro e Sol (exemplo MID2MD)",
+    "autor": "Andrew Lima",
+    "comentario": "Arranjo automatico MIDI -> Mega Drive (DualPCM) gerado pelo MID2MD. Melodia no FM1, baixo no FM5, harmonia FM2-4, bateria DualPCM (samples TheRealCounterGM), PSG apoio. Autor: Andrew Lima.",
+    "orders": 2,
+    "pat_len": 64,
+    "instrumentos": [
+      "Kick CounterGM (PCM1)",
+      "Snare CounterGM (PCM2)",
+      "Tom CounterGM (PCM2)",
+      "FM piano",
+      "FM lead",
+      "FM baixo_eletrico",
+      "PSG arpejo",
+      "PSG baixo_psg",
+      "PSG hat",
+      "FM kick_fm",
+      "PSG hat_aberto"
+    ],
+    "samples": [
+      "kick",
+      "snare",
+      "tom"
+    ],
+    "do_mid2md": true,
+    "bpm_estimado": 132.0,
+    "bpm_motivo": "tps/speed do INFO com fator 2 do MID2MD"
+  },
+  "andamento": {
+    "bpm": 132.0,
+    "forcado": false,
+    "compasso": "4/4",
+    "compasso_motivo": "estimado/declarado; use --compasso p/ forçar"
+  },
+  "duracao_beats": 32.0,
+  "canais": [
+    {
+      "canal_origem": "FM1 melodia",
+      "tipo": "fm",
+      "funcao": "melodia",
+      "motivo_funcao": "mais notável (pitch médio 76, família lead)",
+      "familia": "lead",
+      "programa_gm": 80,
+      "instrumento": "Lead square",
+      "motivo_instrumento": "patch FM casado com a família lead (distância 0.0)",
+      "confianca": 1.0,
+      "canal_midi": 1,
+      "pan": 64,
+      "notas": 31,
+      "stats": {
+        "notas": 31,
+        "pitch_medio": 76.2,
+        "pitch_min": 71,
+        "pitch_max": 84,
+        "duracao_media": 0.5,
+        "densidade": 0.97,
+        "velocity_media": 119.0
+      }
+    },
+    {
+      "canal_origem": "FM2 contramelodia/harmonia",
+      "tipo": "fm",
+      "funcao": "harmonia",
+      "motivo_funcao": "sustentação/preenchimento harmônico",
+      "familia": "piano",
+      "programa_gm": 0,
+      "instrumento": "Piano acústico",
+      "motivo_instrumento": "patch FM casado com a família piano (distância 0.0)",
+      "confianca": 1.0,
+      "canal_midi": 2,
+      "pan": 64,
+      "notas": 8,
+      "stats": {
+        "notas": 8,
+        "pitch_medio": 61.8,
+        "pitch_min": 60,
+        "pitch_max": 64,
+        "duracao_media": 4.0,
+        "densidade": 0.25,
+        "velocity_media": 100.0
+      }
+    },
+    {
+      "canal_origem": "FM3 harmonia",
+      "tipo": "fm",
+      "funcao": "harmonia",
+      "motivo_funcao": "sustentação/preenchimento harmônico",
+      "familia": "piano",
+      "programa_gm": 0,
+      "instrumento": "Piano acústico",
+      "motivo_instrumento": "patch FM casado com a família piano (distância 0.0)",
+      "confianca": 1.0,
+      "canal_midi": 3,
+      "pan": 0,
+      "notas": 8,
+      "stats": {
+        "notas": 8,
+        "pitch_medio": 66.0,
+        "pitch_min": 64,
+        "pitch_max": 67,
+        "duracao_media": 4.0,
+        "densidade": 0.25,
+        "velocity_media": 100.0
+      }
+    },
+    {
+      "canal_origem": "FM4 harmonia/ritmica",
+      "tipo": "fm",
+      "funcao": "harmonia",
+      "motivo_funcao": "sustentação/preenchimento harmônico",
+      "familia": "piano",
+      "programa_gm": 0,
+      "instrumento": "Piano acústico",
+      "motivo_instrumento": "patch FM casado com a família piano (distância 0.0)",
+      "confianca": 1.0,
+      "canal_midi": 4,
+      "pan": 127,
+      "notas": 8,
+      "stats": {
+        "notas": 8,
+        "pitch_medio": 58.5,
+        "pitch_min": 57,
+        "pitch_max": 60,
+        "duracao_media": 4.0,
+        "densidade": 0.25,
+        "velocity_media": 100.0
+      }
+    },
+    {
+      "canal_origem": "FM5 baixo",
+      "tipo": "fm",
+      "funcao": "baixo",
+      "motivo_funcao": "registro mais grave (pitch médio 48)",
+      "familia": "baixo_eletrico",
+      "programa_gm": 33,
+      "instrumento": "Baixo elétrico (dedo)",
+      "motivo_instrumento": "patch FM casado com a família baixo_eletrico (distância 0.0)",
+      "confianca": 1.0,
+      "canal_midi": 5,
+      "pan": 64,
+      "notas": 32,
+      "stats": {
+        "notas": 32,
+        "pitch_medio": 47.5,
+        "pitch_min": 41,
+        "pitch_max": 60,
+        "duracao_media": 1.0,
+        "densidade": 1.0,
+        "velocity_media": 112.0
+      }
+    },
+    {
+      "canal_origem": "PCM1 kick",
+      "tipo": "pcm",
+      "funcao": "bateria",
+      "motivo_funcao": "PCM de bateria (sample nomeado)",
+      "familia": null,
+      "programa_gm": null,
+      "instrumento": "Bateria GM (canal 10)",
+      "motivo_instrumento": "PCM de bateria (sample nomeado)",
+      "confianca": null,
+      "canal_midi": 10,
+      "pan": 64,
+      "notas": 16,
+      "stats": {
+        "notas": 16,
+        "pitch_medio": 36.0,
+        "pitch_min": 36,
+        "pitch_max": 36,
+        "duracao_media": 0.25,
+        "densidade": 0.5,
+        "velocity_media": 125.0
+      }
+    },
+    {
+      "canal_origem": "PCM2 snare/tom",
+      "tipo": "pcm",
+      "funcao": "bateria",
+      "motivo_funcao": "PCM de bateria (sample nomeado)",
+      "familia": null,
+      "programa_gm": null,
+      "instrumento": "Bateria GM (canal 10)",
+      "motivo_instrumento": "PCM de bateria (sample nomeado)",
+      "confianca": null,
+      "canal_midi": 10,
+      "pan": 64,
+      "notas": 24,
+      "stats": {
+        "notas": 24,
+        "pitch_medio": 38.0,
+        "pitch_min": 38,
+        "pitch_max": 38,
+        "duracao_media": 0.25,
+        "densidade": 0.75,
+        "velocity_media": 124.7
+      }
+    },
+    {
+      "canal_origem": "PSG1 apoio",
+      "tipo": "psg",
+      "funcao": "arpejo",
+      "motivo_funcao": "denso e curto (4.0 notas/beat)",
+      "familia": "lead",
+      "programa_gm": 80,
+      "instrumento": "Lead square",
+      "motivo_instrumento": "denso e curto (4.0 notas/beat)",
+      "confianca": null,
+      "canal_midi": 6,
+      "pan": 64,
+      "notas": 128,
+      "stats": {
+        "notas": 128,
+        "pitch_medio": 80.0,
+        "pitch_min": 74,
+        "pitch_max": 84,
+        "duracao_media": 0.25,
+        "densidade": 4.0,
+        "velocity_media": 90.0
+      }
+    },
+    {
+      "canal_origem": "PSG3 apoio",
+      "tipo": "psg",
+      "funcao": "harmonia",
+      "motivo_funcao": "sustentação/preenchimento harmônico",
+      "familia": "lead",
+      "programa_gm": 80,
+      "instrumento": "Lead square",
+      "motivo_instrumento": "sustentação/preenchimento harmônico",
+      "confianca": null,
+      "canal_midi": 7,
+      "pan": 64,
+      "notas": 32,
+      "stats": {
+        "notas": 32,
+        "pitch_medio": 54.2,
+        "pitch_min": 48,
+        "pitch_max": 60,
+        "duracao_media": 1.0,
+        "densidade": 1.0,
+        "velocity_media": 95.0
+      }
+    },
+    {
+      "canal_origem": "Noise hi-hat",
+      "tipo": "noise",
+      "funcao": "bateria",
+      "motivo_funcao": "noise PSG vira hi-hat GM",
+      "familia": null,
+      "programa_gm": null,
+      "instrumento": "Bateria GM (canal 10)",
+      "motivo_instrumento": "noise PSG vira hi-hat GM",
+      "confianca": null,
+      "canal_midi": 10,
+      "pan": 64,
+      "notas": 48,
+      "stats": {
+        "notas": 48,
+        "pitch_medio": 42.0,
+        "pitch_min": 42,
+        "pitch_max": 42,
+        "duracao_media": 0.5,
+        "densidade": 1.5,
+        "velocity_media": 118.3
+      }
+    }
+  ],
+  "notas_total": 335,
+  "perdas": {},
+  "limites": [
+    "Timbre FM exato não cabe em GM: o programa é o vizinho mais próximo pela família do patch.",
+    "Efeitos de tracker/driver sem equivalente MIDI são contados em \"perdas\", não fingidos.",
+    "DualPCM mistura 2 canais PCM num DAC só: no .vgm a separação kick/snare é heurística pela forma de onda; no .fur os canais vêm separados.",
+    "Andamento/compasso são estimados da grade e declarados; confira com --bpm/--compasso se souber."
+  ]
+}

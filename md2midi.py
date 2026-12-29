@@ -64,6 +64,7 @@ FAMILIA_PROGRAMA = {
     'acordeao': 21, 'violao': 25, 'baixo_acustico': 32,
     'baixo_eletrico': 33, 'cordas_solo': 40,
     'cordas_ensemble': 48, 'cordas_synth': 50,
+    'voz_synth': 54,
     'pizzicato': 45, 'trompete': 56,
     'trombone': 57, 'sax': 65, 'clarinete': 71,
     'percussivo': 47, 'etnico': 104, 'fx_synth': 96,
@@ -340,15 +341,23 @@ def _features_patch(patch):
 # Programas GM permitidos por função: a função manda
 # (melodia nunca vira baixo/pizzicato/acordeão/piano
 # elétrico, como acontecia em 21 casos da auditoria).
+# Paleta de apresentação OST / Masa's Demo (correção de rumo
+# do Athrio, 29/12/2026): o instrumento GM é o que a música
+# apresenta na OST, com aproximação de timbre de demo GM/XG do
+# Masato Nakamura — melodia principal é Voz synth (54), não
+# trompete; stab/acorde de metais é Metais synth (62), não
+# Rhodes/piano elétrico nem ensemble; fundo de cordas
+# sustentado alg 5/6 é Cordas ensemble (48) onde a OST
+# apresenta ensemble, cordas synth (50) no resto do fundo.
 _GM_PERMITIDOS = {
-    'melodia': {9, 16, 56, 57, 61, 65, 68, 71, 73, 80, 81},
-    'contramelodia': {4, 16, 19, 40, 46, 48, 49, 50, 52, 56,
-                      61, 62, 73, 80, 81, 89},
-    'harmonia': {4, 16, 19, 40, 46, 48, 49, 50, 52, 61, 62,
+    'melodia': {9, 16, 54, 62, 63, 80, 81},
+    'contramelodia': {16, 19, 40, 46, 48, 49, 50, 52, 54,
+                      62, 63, 73, 80, 81, 89},
+    'harmonia': {16, 19, 40, 46, 48, 49, 50, 52, 54, 62, 63,
                  89},
     'baixo': {33, 36, 38},
-    'ritmica': {0, 4, 12, 27, 28, 46},
-    'arpejo': {4, 8, 9, 12, 46, 48},
+    'ritmica': {12, 27, 28, 46, 54, 62},
+    'arpejo': {8, 9, 12, 46, 48, 54},
 }
 
 
@@ -369,76 +378,65 @@ def _gm_por_patch_funcao(patch, funcao):
             return 38, 'baixo_synth', 'baixo synth suave'
         return 33, 'baixo_eletrico', 'baixo elétrico'
     if funcao == 'melodia':
+        # OST/Masa's Demo: melodia principal apresentada é
+        # Voz synth (54); stab percussivo brilhante é Metais
+        # synth (62). Trompete (56) não é a melodia do Sonic
+        # (veredito do Athrio, 29/12/2026).
         if f['percussivo'] >= 0.65 and f['sustenta'] < 0.35:
-            # melodia FM percussiva do chip é stab de metais/
-            # lead synth, não piano acústico (veredito do
-            # Athrio 29/12: "somente pianos e pianos
-            # elétricos" — piano só onde a voz é piano mesmo,
-            # ex. acordes de piano elétrico na harmonia)
             if f['brilho'] >= 0.45:
-                return 61, 'brass', 'melodia percussiva: metais'
-            return 81, 'lead_soft', 'melodia percussiva: lead'
-        if f['brilho'] >= 0.5 and f['sustenta'] >= 0.3:
-            if f['carriers'] >= 3:
-                return 61, 'brass', 'melodia brilhante: metais'
-            return 56, 'trompete', 'melodia brilhante: trompete'
-        if f['brilho'] < 0.35 and f['sustenta'] >= 0.5:
-            if f['alg'] <= 3:
-                return 71, 'clarinete', 'melodia suave: clarinete'
-            return 73, 'flauta', 'melodia suave: flauta'
-        if prog_fam in _GM_PERMITIDOS['melodia']:
-            return prog_fam, fam, 'família do patch na melodia'
-        return 81, 'lead_soft', 'melodia synth: lead suave'
+                return 62, 'brass_synth', \
+                    'melodia percussiva: metais synth (OST)'
+            return 54, 'voz_synth', \
+                'melodia percussiva: voz synth (OST)'
+        if f['alg'] == 7:
+            return 16, 'orgao_hammond', 'melodia alg7: órgão FM'
+        return 54, 'voz_synth', \
+            'melodia principal: voz synth (OST/Masa demo)'
     if funcao in ('harmonia', 'contramelodia'):
         if f['alg'] == 7:
             # 4 carriers aditivos = órgão FM (Hammond/drawbar),
             # não órgão de igreja
             return 16, 'orgao_hammond', 'harmonia alg7: órgão FM'
         if f['percussivo'] >= 0.55:
-            # stab de acorde FM: brilhante = metais synth
-            # (o acorde do chip), suave = piano elétrico.
-            # Antes tudo virava piano elétrico e o Athrio
-            # ouviu "instrumentos que não têm nada a ver"
-            # (29/12/2026).
-            if f['brilho'] >= 0.55:
-                return 62, 'brass_synth', \
-                    'harmonia percussiva: metais synth'
-            return 4, 'epiano', \
-                'harmonia percussiva: piano elétrico'
-        if (f['brilho'] >= 0.62 and f['carriers'] >= 2
-                and f['sustenta'] >= 0.35):
+            # Stab de acorde apresentado na OST é Metais
+            # synth (62) — não Rhodes/piano elétrico, que era
+            # o defeito ouvido pelo Athrio (29/12/2026).
             return 62, 'brass_synth', \
-                'harmonia brilhante: metais synth'
-        if f['sustenta'] >= 0.55 and f['brilho'] < 0.4:
+                'harmonia percussiva: metais synth (OST)'
+        if (f['brilho'] >= 0.55 and f['carriers'] >= 2
+                and f['sustenta'] >= 0.3):
+            return 62, 'brass_synth', \
+                'harmonia brilhante: metais synth (OST)'
+        if f['sustenta'] >= 0.5:
+            # Fundo sustentado: ensemble genuíno (alg 5/6,
+            # ataque de cordas) fica Cordas ensemble (48),
+            # como a OST apresenta; pad alg 4 sustentado é
+            # Voz synth (54); o resto, cordas synth (50).
+            # Ensemble onde é ensemble, synth onde é synth —
+            # nem 48 em tudo, nem 50 apagando o ensemble.
             if f['alg'] in (5, 6):
-                return 52, 'coro', 'harmonia suave: coro'
-            # fundo sustentado do YM2612 é cordas synth/pad
-            # do chip, não ensemble orquestral (48 dominava
-            # centenas de vozes e soava orquestra, não
-            # Mega Drive — veredito do Athrio, 29/12/2026)
+                return 48, 'cordas_ensemble', \
+                    'fundo sustentado alg5/6: cordas ensemble (OST)'
+            if f['alg'] == 4 and f['brilho'] < 0.55:
+                return 54, 'voz_synth', \
+                    'pad sustentado: voz synth (OST)'
             return 50, 'cordas_synth', \
-                ('contramelodia suave: cordas synth'
-                 if funcao == 'contramelodia' else
-                 'harmonia suave: cordas synth')
+                'fundo sustentado: cordas synth (OST)'
         if prog_fam in _GM_PERMITIDOS[funcao]:
-            if prog_fam == 48:
-                prog_fam = 50
             return prog_fam, fam, 'família do patch na harmonia'
         return 50, 'cordas_synth', \
-            ('contramelodia sustentada: cordas synth'
-             if funcao == 'contramelodia' else
-             'harmonia sustentada: cordas synth')
+            'harmonia sustentada: cordas synth (OST)'
     if funcao == 'ritmica':
         if f['percussivo'] >= 0.5 and f['brilho'] >= 0.6:
             return 12, 'marimba', 'rítmica percussiva: marimba'
         if f['percussivo'] >= 0.5:
             return 28, 'muted', 'rítmica curta: guitarra muted'
-        return 4, 'epiano', 'rítmica synth: piano elétrico'
+        return 62, 'brass_synth', 'rítmica: metais synth (OST)'
     if funcao == 'arpejo':
         if prog_fam in _GM_PERMITIDOS['arpejo']:
             return prog_fam, fam, 'família do patch no arpejo'
         if f['percussivo'] >= 0.5:
-            return 4, 'epiano', 'arpejo percussivo: piano elétrico'
+            return 54, 'voz_synth', 'arpejo percussivo: voz synth (OST)'
         return 46, 'harpa', 'arpejo sustentado: harpa'
     if prog_fam is not None:
         return prog_fam, fam, 'família do patch'
@@ -3489,6 +3487,8 @@ _ALTERNATIVAS_GM = {
     48: [48, 49, 50, 51, 40, 41, 52, 53, 89, 91],
     50: [50, 51, 48, 49, 89, 91, 52, 53, 40, 41],
     52: [52, 53, 54, 50, 51, 89, 92],
+    54: [54, 53, 52, 50, 51, 89, 91],
+    63: [63, 62, 61, 60, 59, 58, 57, 56],
     56: [56, 61, 62, 57, 59, 60, 63, 58],
     61: [61, 62, 63, 56, 57, 60, 59, 58],
     62: [62, 63, 61, 56, 57, 60, 59, 58],
@@ -3502,7 +3502,7 @@ _ALTERNATIVAS_GM = {
 }
 # Pool de emergência (família esgotada): nunca piano acústico
 # 0-3, nunca FX/etnico; ordem por proximidade genérica synth.
-_POOL_GM = [62, 63, 50, 51, 81, 82, 89, 91, 16, 17, 38, 39,
+_POOL_GM = [62, 63, 54, 53, 48, 49, 50, 51, 81, 82, 89, 91, 16, 17, 38, 39,
             56, 61, 73, 52, 53, 40, 41, 46, 4, 5, 33, 34,
             80, 84, 86, 88, 90, 92, 48, 49, 57, 60, 65, 71]
 
@@ -3878,66 +3878,67 @@ def _escrever_sf2(caminho, nome, amostras, instrumentos, presets):
 # A mesma voz pode ser metais na melodia e piano elétrico na
 # harmonia; a função faz parte da correspondência.
 VOZES_CONHECIDAS = {
-    ('ab10079ce3e0', 'melodia'): (61, 'GHZ FM1 intro: metais'),
-    ('ab10079ce3e0', 'harmonia'): (4, 'GHZ FM3: piano elétrico'),
-    ('667f95bac43b', 'melodia'): (56, 'GHZ FM1: trompete'),
-    ('ba086d32ccd7', 'melodia'): (56, 'GHZ FM1: trompete'),
-    ('ba086d32ccd7', 'harmonia'): (4, 'GHZ FM3-5: piano elétrico'),
+    ('ab10079ce3e0', 'melodia'): (62, 'GHZ FM1 intro: metais synth (OST)'),
+    ('ab10079ce3e0', 'harmonia'): (62, 'GHZ FM3 brass: metais synth (OST)'),
+    ('667f95bac43b', 'melodia'): (54, 'GHZ FM1 melodia: voz synth (OST)'),
+    ('ba086d32ccd7', 'melodia'): (62, 'GHZ FM1 bridge: metais synth (OST)'),
+    ('ba086d32ccd7', 'harmonia'): (62, 'GHZ FM3-5 brass: metais synth (OST)'),
     ('b360f9cebd44', 'baixo'): (38, 'GHZ FM2/EHZ FM1: baixo synth'),
     ('5f1fbc6c090c', 'baixo'): (38, 'GHZ FM2: baixo synth'),
-    ('19b2c3351bac', 'harmonia'): (4, 'GHZ FM3-5: piano elétrico'),
-    ('e8b91c3aa1d4', 'harmonia'): (4, 'GHZ FM4-5: piano elétrico'),
-    ('a4dbd982ae34', 'harmonia'): (50, 'GHZ FM3-4: cordas'),
+    ('19b2c3351bac', 'harmonia'): (62, 'GHZ FM3-5 brass: metais synth (OST)'),
+    ('e8b91c3aa1d4', 'harmonia'): (54, 'GHZ FM4-5 pad: voz synth (OST)'),
+    ('a4dbd982ae34', 'harmonia'): (48, 'GHZ FM3-4: cordas ensemble (OST)'),
     ('1de9e5e4f589', 'melodia'): (16, 'EHZ intro: órgão'),
-    ('1de9e5e4f589', 'contramelodia'): (50, 'EHZ: cordas'),
-    ('e09f7ffe8bd2', 'melodia'): (61, 'EHZ: metais'),
-    ('e09f7ffe8bd2', 'contramelodia'): (50, 'EHZ: cordas'),
-    ('e2998270902e', 'melodia'): (61, 'EHZ: metais'),
-    ('e2998270902e', 'contramelodia'): (50, 'EHZ: cordas'),
-    ('9bbbf95691dd', 'melodia'): (61, 'EHZ: metais'),
-    ('3dcee6be83f7', 'melodia'): (61, 'EHZ: metais'),
-    ('3dcee6be83f7', 'contramelodia'): (50, 'EHZ: cordas'),
-    ('3778d72d8efb', 'contramelodia'): (50, 'EHZ: cordas'),
-    ('ae88bf7328b6', 'contramelodia'): (50, 'EHZ: cordas'),
-    ('227e2167723e', 'contramelodia'): (61, 'EHZ: metais'),
+    ('1de9e5e4f589', 'contramelodia'): (48, 'EHZ: cordas ensemble (OST)'),
+    ('e09f7ffe8bd2', 'melodia'): (62, 'EHZ: metais (OST)'),
+    ('e09f7ffe8bd2', 'contramelodia'): (48, 'EHZ: cordas ensemble (OST)'),
+    ('e2998270902e', 'melodia'): (62, 'EHZ: metais (OST)'),
+    ('e2998270902e', 'contramelodia'): (48, 'EHZ: cordas ensemble (OST)'),
+    ('9bbbf95691dd', 'melodia'): (62, 'EHZ: metais (OST)'),
+    ('3dcee6be83f7', 'melodia'): (62, 'EHZ: metais (OST)'),
+    ('3dcee6be83f7', 'contramelodia'): (48, 'EHZ: cordas ensemble (OST)'),
+    ('3778d72d8efb', 'contramelodia'): (48, 'EHZ: cordas ensemble (OST)'),
+    ('ae88bf7328b6', 'contramelodia'): (48, 'EHZ: cordas ensemble (OST)'),
+    ('227e2167723e', 'contramelodia'): (62, 'EHZ: metais (OST)'),
     # CPZ/ARZ/HPZ (29/12/2026): patches conferidos idênticos
     # aos registradores do VGM e GM validado por função +
     # render GM (TimGM) contra o VGM, como GHZ/EHZ.
-    ('fe2fc5e6e7b6', 'harmonia'): (50, 'CPZ FM1: cordas'),
-    ('32dd4d6e375d', 'harmonia'): (50, 'CPZ FM1: cordas'),
-    ('47df58bdf8ff', 'harmonia'): (50, 'CPZ FM1: cordas'),
+    ('fe2fc5e6e7b6', 'harmonia'): (48, 'CPZ FM1: cordas ensemble (OST)'),
+    ('32dd4d6e375d', 'harmonia'): (48, 'CPZ FM1: cordas ensemble (OST)'),
+    ('47df58bdf8ff', 'harmonia'): (48, 'CPZ FM1: cordas ensemble (OST)'),
     ('b077d2685662', 'baixo'): (33, 'CPZ FM2: baixo elétrico'),
-    ('fe2fc5e6e7b6', 'ritmica'): (4, 'CPZ FM3: piano elétrico'),
-    ('7b08e8fdbade', 'ritmica'): (4, 'CPZ FM3: piano elétrico'),
-    ('7792899b1797', 'harmonia'): (50, 'CPZ FM4: cordas'),
-    ('7792899b1797', 'melodia'): (56, 'CPZ FM5: trompete'),
-    ('fe2fc5e6e7b6', 'melodia'): (56, 'CPZ FM5: trompete'),
+    ('fe2fc5e6e7b6', 'ritmica'): (62, 'CPZ FM3: metais synth (OST)'),
+    ('7b08e8fdbade', 'ritmica'): (62, 'CPZ FM3: metais synth (OST)'),
+    ('7792899b1797', 'harmonia'): (48, 'CPZ FM4: cordas ensemble (OST)'),
+    ('7792899b1797', 'melodia'): (54, 'CPZ FM5 melodia: voz synth (OST)'),
+    ('fe2fc5e6e7b6', 'melodia'): (54, 'CPZ FM5 melodia: voz synth (OST)'),
     ('ce44e4ab4dcc', 'baixo'): (38, 'ARZ FM1: baixo synth'),
-    ('c618e04e1a77', 'contramelodia'): (50, 'ARZ FM2: cordas'),
-    ('8edc356abf5d', 'contramelodia'): (50, 'ARZ FM2: cordas'),
-    ('c618e04e1a77', 'melodia'): (56, 'ARZ FM3: trompete'),
-    ('8edc356abf5d', 'melodia'): (61, 'ARZ FM3: metais'),
-    ('729705ca7954', 'harmonia'): (50, 'ARZ FM4: cordas'),
-    ('957e36ed8f29', 'harmonia'): (50, 'ARZ FM4: cordas'),
-    ('c618e04e1a77', 'harmonia'): (50, 'ARZ FM4: cordas'),
-    ('ef2dbaba39fa', 'harmonia'): (50, 'ARZ FM5: cordas'),
-    ('2e02102f7606', 'melodia'): (56, 'HPZ FM1: trompete'),
+    ('c618e04e1a77', 'contramelodia'): (48, 'ARZ FM2: cordas ensemble (OST)'),
+    ('8edc356abf5d', 'contramelodia'): (48, 'ARZ FM2: cordas ensemble (OST)'),
+    ('c618e04e1a77', 'melodia'): (54, 'ARZ FM3 melodia: voz synth (OST)'),
+    ('8edc356abf5d', 'melodia'): (62, 'ARZ FM3: metais (OST)'),
+    ('729705ca7954', 'harmonia'): (48, 'ARZ FM4: cordas ensemble (OST)'),
+    ('957e36ed8f29', 'harmonia'): (48, 'ARZ FM4: cordas ensemble (OST)'),
+    ('c618e04e1a77', 'harmonia'): (48, 'ARZ FM4: cordas ensemble (OST)'),
+    ('ef2dbaba39fa', 'harmonia'): (48, 'ARZ FM5: cordas ensemble (OST)'),
+    ('2e02102f7606', 'melodia'): (54, 'HPZ FM1 melodia: voz synth (OST)'),
     ('896e55b914a5', 'baixo'): (38, 'HPZ FM2: baixo synth'),
-    ('1f2e2bc8d809', 'harmonia'): (50, 'HPZ FM3: cordas'),
+    ('1f2e2bc8d809', 'harmonia'): (48, 'HPZ FM3: cordas ensemble (OST)'),
     ('2e02102f7606', 'contramelodia'): (16, 'HPZ FM4: órgão'),
-    ('29b38e3b4045', 'harmonia'): (50, 'HPZ FM5: cordas'),
+    ('29b38e3b4045', 'harmonia'): (48, 'HPZ FM5: cordas ensemble (OST)'),
 }
 
 def programa_gm_da_voz(patch, canal, nome_ins=''):
-    """Programa GM certo de uma voz FM, pela função do canal e
-    pela assinatura do patch (mesma regra validada contra VGM)."""
+    """Programa GM da voz FM pela apresentação na OST
+    (aproximação Masa's Demo), função do canal e assinatura
+    do patch. VGM só p/ notas/estrutura."""
     hash_patch = hashlib.sha1(
         repr(_patch_chave(patch)).encode()).hexdigest()[:12]
     conhecida = VOZES_CONHECIDAS.get(
         (hash_patch, canal.get('funcao')))
     if conhecida:
         prog, descricao = conhecida
-        return prog, ('voz conhecida validada contra VGM: '
+        return prog, ('voz conhecida pela apresentação na OST/Masa demo: '
                       + descricao)
     dica = _dica(nome_ins, _DICAS_FAMILIA)
     if dica and FAMILIA_PROGRAMA.get(dica) is not None:
@@ -4078,6 +4079,22 @@ def converter(entrada, saida, titulo=None, bpm_forcado=None,
     classificar(canais, musica['duracao_beats'])
     for c in canais:
         ajustar_instrumento(c)
+    # Balanço apresentado na OST (Athrio, 29/12/2026): baixo
+    # original presente (+5 dB) e Square Lead PSG mais baixo
+    # (-7 dB) — o square estava alto demais e o baixo sumia
+    # na reprodução do SF2/GM.
+    for c in canais:
+        if c.get('bateria'):
+            continue
+        if c.get('funcao') == 'baixo':
+            ganho_db = 5.0
+        elif c['tipo'] == 'psg':
+            ganho_db = -7.0
+        else:
+            continue
+        for n in c['notas']:
+            att = -40.0 * math.log10(max(1, n['vel']) / 127.0)
+            n['vel'] = _vel_de_atenuacao_db(att - ganho_db)
     exatos = exatos or banco_exato is not None
     if not exatos:
         # MIDI GM: comprime a faixa de atenuação (fator 0,5)

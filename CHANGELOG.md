@@ -6,6 +6,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [Português abaixo](#português).
 
+## [0.9.0] - 2026-12-29
+
+### Changed
+
+- **Instrument reference is the soundtrack / composer's demo
+  presentation (Masa's Demo approximation), not the VGM.**
+  Main melody is synth voice (54), not trumpet (56); brass
+  stabs/chords are synth brass (62), not Rhodes/electric piano
+  (4/5) and not string ensemble; genuine sustained ensemble
+  background (alg 5/6) is string ensemble (48), synth strings
+  (50) where the background is synth, sustained alg-4 pad is
+  synth voice. Known-voice table (Green Hill, Emerald Hill,
+  Chemical Plant, Aquatic Ruin, Hidden Palace) remapped to the
+  same palette. In the Sonic 1/2 Hidden Palace package this
+  leaves zero trumpet and zero electric-piano voices.
+- **Balance as presented**: bass +5 dB (it was disappearing in
+  SF2/GM playback), PSG square lead -7 dB (it was too loud).
+
+## [0.9.0] - 2026-12-29
+
+### Alterado
+
+- **A referência de instrumento é a apresentação na
+  trilha/demo do compositor (aproximação Masa's Demo), não o
+  VGM.** Melodia principal é voz synth (54), não trompete
+  (56); stabs/acordes de metais são metais synth (62), não
+  Rhodes/piano elétrico (4/5) nem cordas ensemble; fundo
+  ensemble genuíno sustentado (alg 5/6) é cordas ensemble
+  (48), cordas synth (50) onde o fundo é synth, pad alg 4
+  sustentado é voz synth. Tabela de vozes conhecidas (Green
+  Hill, Emerald Hill, Chemical Plant, Aquatic Ruin, Hidden
+  Palace) remapeada p/ a mesma paleta. No pacote Sonic 1/2
+  Hidden Palace restam zero vozes de trompete e zero de piano
+  elétrico.
+- **Balanço como apresentado**: baixo +5 dB (sumia na
+  reprodução SF2/GM), lead square PSG -7 dB (estava alto
+  demais).
+
 ## [0.8.0] - 2026-12-29
 
 ### Fixed

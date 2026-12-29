@@ -141,11 +141,13 @@ fluidsynth song-exatos.sf2 song.mid   # original FM patches
   The GM MIDI compresses that attenuation range so the balance
   survives a plain GM font.
 - Each SF2 preset sits in **bank 0 with a unique program**: the
-  **GM program of the voice's original instrument** (trumpet 56,
-  synth bass 38, square lead 80, electric-piano chords 4...) or,
-  when another voice already took that program, the closest
-  alternative in the same GM family (brass 56→61→62, synth
-  strings 50→51→48...). The exact MIDI uses program change in
+  **GM program of the instrument as presented in the music**
+  (synth voice 54 for the main melody, synth brass 62 for brass
+  stabs/chords, string ensemble 48 for genuine ensemble
+  background, synth strings 50, synth bass 38, square lead 80)
+  or, when another voice already took that program, the closest
+  alternative in the same GM family (synth brass 62→63→61,
+  ensemble 48→49→50...). The exact MIDI uses program change in
   bank 0 only — no variant bank select, because bank select is
   not portable: FluidSynth ignores CC32/LSB and uses CC0/MSB
   only (measured: an isolated note at LSB bank 1/2/3 rendered
@@ -164,10 +166,14 @@ fluidsynth song-exatos.sf2 song.mid   # original FM patches
   (patch, channel function) — same patch + same function always
   gets the same GM program, and function rules keep melody from
   becoming bass/pizzicato/accordion — with a table of known SMPS
-  voices validated channel by channel against VGM reference
-  (Green Hill, Emerald Hill, Chemical Plant, Aquatic Ruin and
-  Hidden Palace trumpet, synth bass, electric piano, strings,
-  brass, organ).
+  voices checked against how the music presents each part in
+  the soundtrack / composer's demo (Masa's Demo approximation:
+  main melody is synth voice, not trumpet; brass chords are
+  synth brass, not Rhodes/electric piano; genuine ensemble
+  background stays string ensemble). The VGM/register log is
+  used for notes and structure, not as the timbre reference.
+  Balance follows the presentation too: bass present (+5 dB),
+  PSG square lead lower (-7 dB).
 - `.opm` files carry the raw patch per voice for Furnace/OPM
   editors; `indice.json` maps SF2 program + GM program to patch parameters.
 
@@ -394,11 +400,13 @@ fluidsynth musica-exatos.sf2 musica.mid   # patches FM originais
   faixa de atenuação p/ o balanço sobreviver num font GM
   comum.
 - Cada preset do SF2 fica em **banco 0 com programa único**: o
-  **programa GM do instrumento original da voz** (trompete 56,
-  baixo synth 38, lead square 80, acordes de piano elétrico
-  4...) ou, quando outra voz já ocupou esse programa, o
-  alternativo mais próximo da mesma família GM (metais
-  56→61→62, cordas synth 50→51→48...). O MIDI exato só usa
+  **programa GM do instrumento como apresentado na música**
+  (voz synth 54 na melodia principal, metais synth 62 nos
+  stabs/acordes de metais, cordas ensemble 48 no fundo de
+  ensemble genuíno, cordas synth 50, baixo synth 38, lead
+  square 80) ou, quando outra voz já ocupou esse programa, o
+  alternativo mais próximo da mesma família GM (metais synth
+  62→63→61, ensemble 48→49→50...). O MIDI exato só usa
   program change em banco 0 — nada de bank select de variante,
   porque bank select não é portável: o FluidSynth ignora o
   CC32/LSB e usa só o CC0/MSB (medido: nota isolada em banco
@@ -417,10 +425,15 @@ fluidsynth musica-exatos.sf2 musica.mid   # patches FM originais
   função do canal) — mesmo patch + mesma função = mesmo GM
   sempre, e as regras por função impedem a melodia de virar
   baixo/pizzicato/acordeão — com tabela de vozes SMPS
-  conhecidas validadas canal a canal contra a referência VGM
-  (trompete, baixo synth, piano elétrico, cordas, metais e
-  órgão de Green Hill, Emerald Hill, Chemical Plant, Aquatic
-  Ruin e Hidden Palace).
+  conhecidas conferidas pela apresentação de cada parte na
+  trilha/demo do compositor (aproximação Masa's Demo: melodia
+  principal é voz synth, não trompete; acordes de metais são
+  metais synth, não Rhodes/piano elétrico; ensemble genuíno
+  fica cordas ensemble — Green Hill, Emerald Hill, Chemical
+  Plant, Aquatic Ruin e Hidden Palace). O VGM/log de
+  registradores serve p/ notas e estrutura, não como
+  referência de timbre. Balanço pela apresentação: baixo
+  presente (+5 dB), lead square PSG mais baixo (-7 dB).
 - Os `.opm` carregam o patch cru por voz para editores
   Furnace/OPM; o `indice.json` mapeia programa SF2 + programa GM aos
   parâmetros do patch.

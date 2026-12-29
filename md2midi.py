@@ -4455,14 +4455,17 @@ def converter(entrada, saida, titulo=None, bpm_forcado=None,
 # família/timbre mais próximo medido pelo programa GM da voz.
 # Correções de registro/volume aprendidas no ouvido dele:
 # - arpejo da intro (cadeia rápida desde o tick 0) com preset
-#   Marimba/Chime nomeado da fase usa esse preset, não brass;
-#   arpejo PSG decrescente (ex. Green Hill PSG2 84-83-81-79 a
-#   partir do tick 1920, depois do crescente inicial) fica no
-#   square PSG nomeado, não na Marimba — só o crescente usa
-#   Marimba/Chime;
+#   Marimba/Chime nomeado da fase usa esse preset, não brass,
+#   só no trecho crescente até o pico (Green Hill FM1/FM3
+#   tick 0-1920, pico 88 em 1,6 s); o trecho decrescente
+#   depois do pico (FM1 88-84 repetindo do tick 2040, o
+#   "0:01" do Athrio) e o arpejo PSG decrescente (PSG2
+#   84-83-81-79 do tick 1920) ficam no square PSG nomeado;
 # - dobra de harmonia em uníssono com voz synth junto da
-#   melodia (ex. Green Hill FM4+FM5 voz 4, segundo choir)
-#   vira as Strings nomeadas da fase, na oitava apresentada;
+#   melodia (ex. Green Hill FM4+FM5 voz 4 do tick 31230,
+#   0:26, segundo choir) vira as Strings nomeadas da fase
+#   na oitava escrita, sem o +12 do choir — com +12 as
+#   strings soavam um segundo choir agudo junto da melodia;
 # - brass synth acima de 76 desce uma oitava (estava uma
 #   oitava acima do normal na Green Hill);
 # - voz synth de harmonia/contramelodia sobe uma oitava
@@ -4722,6 +4725,38 @@ def mapear_midi_presets(src, dst, auditoria, presets, jogo=None,
             if fim - ticks[0] >= 2 * ppq and len(
                     [t for t in ticks if t <= fim]) >= 12:
                 intro_ate[(canal, prog)] = fim
+    # pico do arpejo da intro: crescente até o pico usa
+    # Marimba/Chime; o decrescente depois do pico (padrão
+    # pico-queda repetindo, ex. Green Hill FM1 88-84 do tick
+    # 2040) usa square PSG nomeado. Só com subida real antes
+    # do pico — intro que já nasce no pico (Sky Chase) fica
+    # inteira no preset nomeado.
+    intro_pico = {}
+    square_intro = None
+    if arp and intro_ate:
+        for chave, fim in intro_ate.items():
+            notas = sorted(n for n in notas_pitch.get(chave, [])
+                           if n[0] <= fim)
+            if len(notas) < 20:
+                continue
+            pico_pitch = max(p for _t, p in notas)
+            pico_tick = next(t for t, p in notas
+                             if p == pico_pitch)
+            antes = [n for n in notas if n[0] < pico_tick]
+            depois = [n for n in notas if n[0] > pico_tick]
+            if (len(antes) < 6 or len(depois) < 8
+                    or pico_pitch - notas[0][1] < 4
+                    or pico_tick < 2 * ppq):
+                continue
+            descidas = sum(1 for a, b in zip(depois, depois[1:])
+                           if b[1] < a[1])
+            subidas = sum(1 for a, b in zip(depois, depois[1:])
+                          if b[1] > a[1])
+            if descidas and descidas >= 0.8 * max(subidas, 1):
+                intro_pico[chave] = pico_tick
+        if intro_pico:
+            square_intro, _motivo_sq = escolher_preset_sf2(
+                presets, jogo, tokens, 80, 'arpejo', 'PSG1')
     # dobra de choir em uníssono: vozes de harmonia GM54 em
     # canais diferentes tocando as mesmas notas (tick+altura)
     # junto da melodia = segundo choir; vira Strings nomeadas
@@ -4795,8 +4830,10 @@ def mapear_midi_presets(src, dst, auditoria, presets, jogo=None,
                                   'mediano %s ticks) -> preset '
                                   'nomeado da fase' % gap)
             # segundo choir em uníssono junto da melodia vira
-            # as Strings nomeadas da fase (oitava apresentada
-            # mantida pelo semi=12 abaixo)
+            # as Strings nomeadas da fase na oitava escrita:
+            # sem o +12 do choir abaixo, senão as strings
+            # soam um segundo choir agudo (Green Hill 0:26)
+            dobra_strings = False
             if (canal['canal_midi'],
                     v['programa_sf2']) in dobras_choir:
                 preset_str, _motivo_str = escolher_preset_sf2(
@@ -4804,11 +4841,13 @@ def mapear_midi_presets(src, dst, auditoria, presets, jogo=None,
                     canal['canal_origem'], ordem)
                 if 'Strings' in preset_str['nome']:
                     preset = preset_str
+                    dobra_strings = True
                     motivo = ('dobra de choir em unissono junto '
                               'da melodia (segundo choir) -> '
-                              'Strings nomeadas da fase')
+                              'Strings nomeadas da fase na '
+                              'oitava escrita, sem +12 do choir')
             semi = 0
-            if v['programa_gm'] == 54:
+            if v['programa_gm'] == 54 and not dobra_strings:
                 # melodia e fundo: choir na oitava apresentada
                 # (carrier MUL=2 do patch; sem isto o choir
                 # soava uma oitava abaixo do normal)
@@ -4848,11 +4887,20 @@ def mapear_midi_presets(src, dst, auditoria, presets, jogo=None,
                 arp['banco'], arp['programa'], arp['nome']),
             transposicao_semitons=0,
             motivo='arpejo da intro (cadeia rapida desde o '
-                   'tick 0) -> preset nomeado da fase: '
+                   'tick 0) -> preset nomeado da fase no '
+                   'crescente: '
                    + ', '.join('canal %d prog %s ate tick %d'
                                % (c, p, f)
                                for (c, p), f in
-                               sorted(intro_ate.items()))))
+                               sorted(intro_ate.items()))
+                   + ('; decrescente depois do pico -> square '
+                      'PSG nomeado (%s): ' % square_intro['nome']
+                      + ', '.join(
+                          'canal %d prog %s pico tick %d'
+                          % (c, p, t)
+                          for (c, p), t in
+                          sorted(intro_pico.items()))
+                      if square_intro else '')))
     for evs in tracks:
         novos = []
         prog_atual = {}
@@ -4877,41 +4925,59 @@ def mapear_midi_presets(src, dst, auditoria, presets, jogo=None,
                 item = mapa.get((canal, prog_atual.get(canal)))
                 if item:
                     pitch, vel = data[1], data[2]
-                    # arpejo da intro troca p/ Marimba nomeado
-                    fim_intro = intro_ate.get(
-                        (canal, prog_atual.get(canal)))
-                    if (arp and fim_intro is not None
-                            and (st & 0xF0) == 0x90 and data[2] > 0
-                            and tick <= fim_intro
-                            and preset_atual.get(canal) != arp):
-                        novos.append([tick, bytes(
-                            [0xB0 | (canal - 1), 0, arp['banco']])])
-                        novos.append([tick, bytes(
-                            [0xC0 | (canal - 1), arp['programa']])])
-                        preset_atual[canal] = arp
-                    elif (fim_intro is not None
-                            and (st & 0xF0) == 0x90 and data[2] > 0
-                            and tick > fim_intro
-                            and preset_atual.get(canal) == arp):
-                        preset = item['preset']
-                        novos.append([tick, bytes(
-                            [0xB0 | (canal - 1), 0,
-                             preset['banco']])])
-                        novos.append([tick, bytes(
-                            [0xC0 | (canal - 1),
-                             preset['programa']])])
-                        preset_atual[canal] = preset
+                    # arpejo da intro: crescente ate o pico no
+                    # Marimba/Chime nomeado, decrescente depois
+                    # do pico no square PSG nomeado, depois
+                    # volta ao preset da voz
+                    chave_intro = (canal, prog_atual.get(canal))
+                    fim_intro = intro_ate.get(chave_intro)
+                    pico_intro = intro_pico.get(chave_intro)
+                    if ((st & 0xF0) == 0x90 and data[2] > 0
+                            and fim_intro is not None):
+                        if tick > fim_intro:
+                            alvo_intro = item['preset']
+                        elif (square_intro is not None
+                                and pico_intro is not None
+                                and tick > pico_intro):
+                            alvo_intro = square_intro
+                        elif arp:
+                            alvo_intro = arp
+                        else:
+                            alvo_intro = item['preset']
+                        if preset_atual.get(canal) != alvo_intro:
+                            novos.append([tick, bytes(
+                                [0xB0 | (canal - 1), 0,
+                                 alvo_intro['banco']])])
+                            novos.append([tick, bytes(
+                                [0xC0 | (canal - 1),
+                                 alvo_intro['programa']])])
+                            preset_atual[canal] = alvo_intro
                     semi = item['semi']
-                    # brass synth alto desce uma oitava
+                    # brass synth alto desce uma oitava (fora
+                    # do arpejo da intro, que soa na altura
+                    # escrita no Marimba/square)
                     if (item['gm'] in (61, 62, 63)
                             and pitch >= 77
-                            and preset_atual.get(canal) != arp):
+                            and preset_atual.get(canal) != arp
+                            and not (square_intro is not None
+                                     and preset_atual.get(canal)
+                                     == square_intro
+                                     and fim_intro is not None
+                                     and tick <= fim_intro)):
                         semi -= 12
                     pitch = max(0, min(127, pitch + semi))
                     if (st & 0xF0) == 0x90 and vel > 0:
                         ganho = item['ganho_vel']
                         if preset_atual.get(canal) == arp:
                             ganho = 1.8
+                        elif (square_intro is not None
+                                and preset_atual.get(canal)
+                                == square_intro
+                                and fim_intro is not None
+                                and tick <= fim_intro):
+                            # square PSG no teto: sem isto o
+                            # decrescente sumia sob a Marimba
+                            ganho = 3.0
                         vel = max(1, min(127, round(vel * ganho)))
                     data = bytes([st, pitch, vel])
             novos.append([tick, data])

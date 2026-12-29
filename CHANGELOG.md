@@ -6,6 +6,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [Português abaixo](#português).
 
+## [0.12.2] - 2026-12-29
+
+### Fixed
+
+- **Green Hill timestamps 0:01 and 0:26 (ear verdict).** The
+  intro arpeggio now uses the zone's named Marimba/Chime only
+  on the ascending run up to its peak (Green Hill FM1/FM3
+  ticks 0-1920, peak 88 at 1.6 s); the descending run after
+  the peak (FM1 88-84 repeating from tick 2040) switches to
+  the named PSG square preset, like the descending PSG2
+  arpeggio already did. The second choir beside the melody
+  (FM4+FM5 voice 4 from tick 31230, 0:26) becomes the zone's
+  named Strings at the written octave, without the choir's
+  +12 semitones that made the strings sound like a second
+  high choir. Both rules are measured from the notes (intro
+  peak/direction, unison doubling), so other songs only
+  change where the same pattern occurs; an intro born at its
+  peak (Sky Chase) keeps its named preset throughout.
+
+## [0.12.2] - 2026-12-29
+
+### Corrigido
+
+- **Green Hill timestamps 0:01 e 0:26 (veredito do ouvido).**
+  O arpejo da intro agora usa o Marimba/Chime nomeado da fase
+  só no crescente até o pico (Green Hill FM1/FM3 ticks
+  0-1920, pico 88 em 1,6 s); o decrescente depois do pico
+  (FM1 88-84 repetindo do tick 2040) troca p/ o square PSG
+  nomeado, como o arpejo decrescente do PSG2 já fazia. O
+  segundo choir junto da melodia (FM4+FM5 voz 4 do tick
+  31230, 0:26) vira as Strings nomeadas da fase na oitava
+  escrita, sem o +12 semitons do choir que fazia as strings
+  soarem um segundo choir agudo. As duas regras são medidas
+  das notas (pico/direção da intro, dobra em uníssono), então
+  outras músicas só mudam onde o mesmo padrão ocorre; intro
+  que já nasce no pico (Sky Chase) mantém o preset nomeado
+  inteira.
+
 ## [0.12.1] - 2026-12-29
 
 ### Fixed

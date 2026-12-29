@@ -210,12 +210,16 @@ writes an extra **`<name>-presets.mid`** mapped to that
 SoundFont, besides the GM/exact MIDI. Without a named preset
 for the zone, the closest family/program wins — one song's
 timbre is never forced onto another. Register/volume rules
-learned by ear apply: intro arpeggio chains use the zone's
-named Marimba/Chime preset, a descending PSG arpeggio (Green
-Hill PSG2 84-83-81-79 from tick 1920, after the ascending
-intro) stays on the named PSG square instead of the Marimba,
-a unison synth-voice harmony doubling beside the melody (the
-second choir) becomes the zone's named Strings, synth brass
+learned by ear apply: an intro arpeggio uses the zone's named
+Marimba/Chime preset only on the ascending run up to its peak
+(Green Hill FM1/FM3 ticks 0-1920, peak 88 at 1.6 s); the
+descending run after the peak (FM1 88-84 repeating from tick
+2040, and PSG2 84-83-81-79 from tick 1920) stays on the named
+PSG square instead of the Marimba. A unison synth-voice
+harmony doubling beside the melody (the second choir, Green
+Hill FM4+FM5 from tick 31230, 0:26) becomes the zone's named
+Strings at the written octave, without the choir's +12 (with
+it the strings sounded like a second high choir), synth brass
 above pitch 76 drops an octave, synth-voice choir goes up to
 the presented octave, and strings/choir get velocity presence
 inside the channel.
@@ -560,11 +564,15 @@ mapeado p/ esse SoundFont, além do MIDI GM/exato. Sem preset
 nomeado da fase, vence a família/programa mais próximo — o
 timbre de uma música nunca é forçado nas outras. Valem as
 regras de registro/volume aprendidas no ouvido: arpejo da
-intro usa o preset Marimba/Chime nomeado da fase, arpejo PSG
-decrescente (Green Hill PSG2 84-83-81-79 do tick 1920, depois
-do crescente inicial) fica no square PSG nomeado em vez da
-Marimba, dobra de harmonia de voz synth em uníssono junto da
-melodia (o segundo choir) vira as Strings nomeadas da fase,
+intro usa o preset Marimba/Chime nomeado da fase só no
+crescente até o pico (Green Hill FM1/FM3 ticks 0-1920, pico
+88 em 1,6 s); o decrescente depois do pico (FM1 88-84
+repetindo do tick 2040, e PSG2 84-83-81-79 do tick 1920)
+fica no square PSG nomeado em vez da Marimba. Dobra de
+harmonia de voz synth em uníssono junto da melodia (o
+segundo choir, Green Hill FM4+FM5 do tick 31230, 0:26) vira
+as Strings nomeadas da fase na oitava escrita, sem o +12 do
+choir (com ele as strings soavam um segundo choir agudo),
 metais synth acima da nota 76 descem uma oitava, choir de voz
 synth sobe p/ a oitava apresentada, e strings/choir ganham
 presença de velocity dentro do canal.

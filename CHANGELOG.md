@@ -6,6 +6,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [Português abaixo](#português).
 
+## [0.8.0] - 2026-12-29
+
+### Fixed
+
+- **Exact MP3 vs SoundFont divergence**: the exact MIDI encoded
+  the voice variant as bank select LSB (CC32), but FluidSynth
+  ignores CC32 and uses CC0/MSB only — measured with isolated
+  notes: LSB bank 1/2/3 rendered bit-identical to bank 0. Proof
+  MP3s rendered with FluidSynth therefore always played the
+  bank-0 voice, while a player honoring the LSB played the
+  variant voice, so the MP3 and the SoundFont disagreed. Exact
+  presets now all live in **bank 0 with a unique program**: the
+  GM program of the voice's original instrument, or the closest
+  alternative in the same GM family when another voice took it
+  (brass 56→61→62, synth strings 50→51→48, synth bass
+  38→39...). The exact MIDI uses program change in bank 0 only,
+  which sounds the same in every player; without the SF2 it
+  falls back to a same-family GM instrument, never piano. Drums
+  are channel 10 program 0 with no bank select (GM standard).
+- **GM instruments closer to the original SMPS voices**: chip
+  strings are synth strings (50) everywhere, not orchestral
+  string ensemble (48); bright percussive FM harmony (chord
+  stabs) is synth brass (62), not electric piano; bright
+  sustained harmony threshold lowered to synth brass. Electric
+  piano remains only for soft percussive harmony/rhythm and
+  validated known voices.
+
 ## [0.7.0] - 2026-12-29
 
 ### Fixed
@@ -151,6 +178,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   symbol/macro definitions from `INCLUDE` libraries, Sonic 1
   tempo formula detection, and parameterless `$F9` pan command
   no longer stop the channel.
+
+## [0.8.0] - 2026-12-29
+
+### Corrigido
+
+- **Divergência MP3 exato × SoundFont**: o MIDI exato
+  codificava a variante da voz como bank select LSB (CC32),
+  mas o FluidSynth ignora o CC32 e usa só o CC0/MSB — medido
+  com notas isoladas: banco LSB 1/2/3 renderizou bit a bit
+  igual ao banco 0. O MP3 de prova renderizado com FluidSynth
+  tocava sempre a voz do banco 0, enquanto um player que honra
+  o LSB tocava a voz variante, então o MP3 e o SoundFont
+  divergiam. Os presets exatos agora ficam todos em **banco 0
+  com programa único**: o programa GM do instrumento original
+  da voz, ou o alternativo mais próximo da mesma família GM
+  quando outra voz já ocupou o programa (metais 56→61→62,
+  cordas synth 50→51→48, baixo synth 38→39...). O MIDI exato
+  só usa program change em banco 0, igual em qualquer player;
+  sem o SF2, cai em instrumento GM da mesma família, nunca
+  piano. Bateria é canal 10 programa 0 sem bank select
+  (padrão GM).
+- **Instrumentos GM mais perto das vozes SMPS originais**:
+  cordas do chip são cordas synth (50) em tudo, não ensemble
+  orquestral (48); harmonia FM percussiva brilhante (stab de
+  acorde) é metais synth (62), não piano elétrico; limiar da
+  harmonia brilhante sustentada baixado p/ metais synth. Piano
+  elétrico fica só na harmonia/rítmica percussiva suave e nas
+  vozes conhecidas validadas.
 
 ## [0.7.0] - 2026-12-29
 

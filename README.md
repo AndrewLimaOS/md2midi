@@ -140,18 +140,26 @@ fluidsynth song-exatos.sf2 song.mid   # original FM patches
   127), calibrated stem by stem against VGM reference renders.
   The GM MIDI compresses that attenuation range so the balance
   survives a plain GM font.
-- Each SF2 preset sits at the **GM program of the voice's
-  original instrument** (trumpet 56, synth bass 38, square lead
-  80, electric-piano chords 4...), with the **bank as the voice
-  variant** inside that program (bank 0, 1, 2... per program).
-  The exact MIDI therefore sounds right both ways: with the SF2
-  loaded, bank+program select the original YM2612 patch; without
-  it, in a plain GM player the program already is the original
-  instrument — never piano (the previous sequential scheme,
-  program 0, 1, 2..., fell into the GM piano family whenever
-  the SF2 was not loaded). A separate **`-gm.mid`** carries the
-  same GM mapping with the balance compressed for plain GM
-  fonts.
+- Each SF2 preset sits in **bank 0 with a unique program**: the
+  **GM program of the voice's original instrument** (trumpet 56,
+  synth bass 38, square lead 80, electric-piano chords 4...) or,
+  when another voice already took that program, the closest
+  alternative in the same GM family (brass 56→61→62, synth
+  strings 50→51→48...). The exact MIDI uses program change in
+  bank 0 only — no variant bank select, because bank select is
+  not portable: FluidSynth ignores CC32/LSB and uses CC0/MSB
+  only (measured: an isolated note at LSB bank 1/2/3 rendered
+  bit-identical to bank 0), so proof MP3s rendered with
+  FluidSynth always played the bank-0 voice while a player
+  honoring the LSB played the variant — the MP3 and the
+  SoundFont disagreed. Unique bank-0 programs sound the same in
+  every player: with the SF2 loaded, each voice is the original
+  YM2612 patch; without it, a plain GM player plays an
+  instrument from the same family — never piano. Drums are
+  channel 10 program 0 with no bank select (GM standard; the
+  SF2 percussion preset lives on bank 128). A separate
+  **`-gm.mid`** carries the preferred GM program of every voice
+  with the balance compressed for plain GM fonts.
 - GM program per voice is a deterministic function of
   (patch, channel function) — same patch + same function always
   gets the same GM program, and function rules keep melody from
@@ -161,7 +169,7 @@ fluidsynth song-exatos.sf2 song.mid   # original FM patches
   Hidden Palace trumpet, synth bass, electric piano, strings,
   brass, organ).
 - `.opm` files carry the raw patch per voice for Furnace/OPM
-  editors; `indice.json` maps bank + GM program to patch parameters.
+  editors; `indice.json` maps SF2 program + GM program to patch parameters.
 
 ## How each input is read
 
@@ -385,18 +393,26 @@ fluidsynth musica-exatos.sf2 musica.mid   # patches FM originais
   contra renders VGM de referência. O MIDI GM comprime essa
   faixa de atenuação p/ o balanço sobreviver num font GM
   comum.
-- Cada preset do SF2 fica no **programa GM do instrumento
-  original da voz** (trompete 56, baixo synth 38, lead square
-  80, acordes de piano elétrico 4...), com o **banco como
-  variante da voz** dentro daquele programa (banco 0, 1, 2...
-  por programa). Assim o MIDI exato soa certo dos dois jeitos:
-  com o SF2 carregado, banco+programa selecionam o patch
-  YM2612 original; sem o SF2, num player GM comum o programa
-  já é o instrumento original — nunca piano (o esquema
-  sequencial anterior, programa 0, 1, 2..., caía na família
-  dos pianos GM quando o SF2 não estava carregado). Um
-  **`-gm.mid`** separado carrega o mesmo mapeamento GM com o
-  balanço comprimido para font GM comum.
+- Cada preset do SF2 fica em **banco 0 com programa único**: o
+  **programa GM do instrumento original da voz** (trompete 56,
+  baixo synth 38, lead square 80, acordes de piano elétrico
+  4...) ou, quando outra voz já ocupou esse programa, o
+  alternativo mais próximo da mesma família GM (metais
+  56→61→62, cordas synth 50→51→48...). O MIDI exato só usa
+  program change em banco 0 — nada de bank select de variante,
+  porque bank select não é portável: o FluidSynth ignora o
+  CC32/LSB e usa só o CC0/MSB (medido: nota isolada em banco
+  LSB 1/2/3 renderizou bit a bit igual ao banco 0), então o
+  MP3 de prova renderizado com FluidSynth tocava sempre a voz
+  do banco 0 enquanto um player que honra o LSB tocava a
+  variante — o MP3 e o SoundFont divergiam. Programa único em
+  banco 0 soa igual em qualquer player: com o SF2 carregado,
+  cada voz é o patch YM2612 original; sem o SF2, um player GM
+  comum toca instrumento da mesma família — nunca piano.
+  Bateria é canal 10 programa 0 sem bank select (padrão GM; o
+  preset de percussão do SF2 fica no banco 128). Um
+  **`-gm.mid`** separado carrega o programa GM preferido de
+  cada voz com o balanço comprimido para font GM comum.
 - O programa GM por voz é função determinística de (patch,
   função do canal) — mesmo patch + mesma função = mesmo GM
   sempre, e as regras por função impedem a melodia de virar
@@ -406,7 +422,7 @@ fluidsynth musica-exatos.sf2 musica.mid   # patches FM originais
   órgão de Green Hill, Emerald Hill, Chemical Plant, Aquatic
   Ruin e Hidden Palace).
 - Os `.opm` carregam o patch cru por voz para editores
-  Furnace/OPM; o `indice.json` mapeia banco + programa GM aos
+  Furnace/OPM; o `indice.json` mapeia programa SF2 + programa GM aos
   parâmetros do patch.
 
 ## Como cada entrada é lida

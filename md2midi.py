@@ -57,7 +57,8 @@ FAMILIA_PROGRAMA = {
     'lead': 80, 'lead_soft': 81, 'pad': 89, 'cordas': 48,
     'dist': 30, 'muted': 28, 'baixo': 33, 'baixo_synth': 38,
     'harpa': 46, 'piano': 0, 'epiano': 4, 'orgao': 16,
-    'guitarra_limpa': 27, 'brass': 61, 'reed': 68, 'flauta': 73,
+    'guitarra_limpa': 27, 'brass': 61, 'brass_synth': 62,
+    'reed': 68, 'flauta': 73,
     'sino': 9, 'coro': 52, 'cravo': 6, 'clav': 7, 'celesta': 8,
     'marimba': 12, 'orgao_hammond': 16, 'orgao_igreja': 19,
     'acordeao': 21, 'violao': 25, 'baixo_acustico': 32,
@@ -342,8 +343,9 @@ def _features_patch(patch):
 _GM_PERMITIDOS = {
     'melodia': {9, 16, 56, 57, 61, 65, 68, 71, 73, 80, 81},
     'contramelodia': {4, 16, 19, 40, 46, 48, 49, 50, 52, 56,
-                      61, 73, 80, 81, 89},
-    'harmonia': {4, 16, 19, 40, 46, 48, 49, 50, 52, 61, 89},
+                      61, 62, 73, 80, 81, 89},
+    'harmonia': {4, 16, 19, 40, 46, 48, 49, 50, 52, 61, 62,
+                 89},
     'baixo': {33, 36, 38},
     'ritmica': {0, 4, 12, 27, 28, 46},
     'arpejo': {4, 8, 9, 12, 46, 48},
@@ -393,28 +395,39 @@ def _gm_por_patch_funcao(patch, funcao):
             # não órgão de igreja
             return 16, 'orgao_hammond', 'harmonia alg7: órgão FM'
         if f['percussivo'] >= 0.55:
-            return 4, 'epiano', 'harmonia percussiva: piano elétrico'
-        if (f['brilho'] >= 0.75 and f['carriers'] >= 2
+            # stab de acorde FM: brilhante = metais synth
+            # (o acorde do chip), suave = piano elétrico.
+            # Antes tudo virava piano elétrico e o Athrio
+            # ouviu "instrumentos que não têm nada a ver"
+            # (29/12/2026).
+            if f['brilho'] >= 0.55:
+                return 62, 'brass_synth', \
+                    'harmonia percussiva: metais synth'
+            return 4, 'epiano', \
+                'harmonia percussiva: piano elétrico'
+        if (f['brilho'] >= 0.62 and f['carriers'] >= 2
                 and f['sustenta'] >= 0.35):
-            return 61, 'brass', 'harmonia brilhante: metais'
+            return 62, 'brass_synth', \
+                'harmonia brilhante: metais synth'
         if f['sustenta'] >= 0.55 and f['brilho'] < 0.4:
             if f['alg'] in (5, 6):
                 return 52, 'coro', 'harmonia suave: coro'
-            if funcao == 'contramelodia':
-                return 48, 'cordas_ensemble', \
-                    'contramelodia suave: cordas'
             # fundo sustentado do YM2612 é cordas synth/pad
             # do chip, não ensemble orquestral (48 dominava
-            # 242/502 vozes e soava orquestra, não Mega Drive)
+            # centenas de vozes e soava orquestra, não
+            # Mega Drive — veredito do Athrio, 29/12/2026)
             return 50, 'cordas_synth', \
-                'harmonia suave: cordas synth'
+                ('contramelodia suave: cordas synth'
+                 if funcao == 'contramelodia' else
+                 'harmonia suave: cordas synth')
         if prog_fam in _GM_PERMITIDOS[funcao]:
+            if prog_fam == 48:
+                prog_fam = 50
             return prog_fam, fam, 'família do patch na harmonia'
-        if funcao == 'contramelodia':
-            return 48, 'cordas_ensemble', \
-                'contramelodia sustentada: cordas'
         return 50, 'cordas_synth', \
-            'harmonia sustentada: cordas synth'
+            ('contramelodia sustentada: cordas synth'
+             if funcao == 'contramelodia' else
+             'harmonia sustentada: cordas synth')
     if funcao == 'ritmica':
         if f['percussivo'] >= 0.5 and f['brilho'] >= 0.6:
             return 12, 'marimba', 'rítmica percussiva: marimba'
@@ -519,8 +532,11 @@ def escrever_midi(caminho, titulo, bpm, compasso, canais,
             for beat_ev, banco_ev, prog_ev in \
                     c['eventos_programa']:
                 tick_ev = int(round(beat_ev * PPQ))
-                # bank select: banco = CC0*128 + CC32
-                # (banco 128 da bateria = CC0=1, CC32=0)
+                # bank select explícito banco 0 (CC0=CC32=0):
+                # presets exatos vivem todos em banco 0 com
+                # programa único — bank select de variante
+                # divergia por player (FluidSynth ignora CC32,
+                # player XG honra; ver BancoExato)
                 ev.append((tick_ev, 1,
                            bytes([0xB0 | ch, 0,
                                   min(127, banco_ev // 128)])))
@@ -533,10 +549,12 @@ def escrever_midi(caminho, titulo, bpm, compasso, canais,
             ev.append((0, 1, bytes([0xC0 | ch,
                                     c['programa'] & 0x7F])))
         else:
-            if c.get('bateria_exata'):
-                # preset de percussão do SF2: banco 128
-                ev.append((0, 1, bytes([0xB0 | ch, 0, 1])))
-                ev.append((0, 1, bytes([0xB0 | ch, 32, 0])))
+            # bateria: canal 10 programa 0 SEM bank select
+            # (padrão GM; o preset de percussão do SF2 fica
+            # no banco 128, que todo player associa ao
+            # canal 10 — CC0=1 fazia player estilo GS
+            # procurar banco 1 programa 0 e cair em outra
+            # font)
             ev.append((0, 1, bytes([0xC0 | ch, 0])))
         # CC7 único em 127: volume vai na velocity (lei em
         # dB); DAC e noise dividem o canal 10 sem conflito
@@ -3455,25 +3473,65 @@ def _release_timecents(preset):
     return int(round(math.log2(segundos) * 1200))
 
 
+# Programas alternativos por programa GM preferido, do mais
+# próximo ao mais distante dentro da família: cada voz exata
+# ganha um programa ÚNICO em banco 0 (ver BancoExato).
+_ALTERNATIVAS_GM = {
+    4: [4, 5, 17, 16, 7, 6, 18],
+    5: [5, 4, 17, 16, 7, 6, 18],
+    16: [16, 17, 18, 20, 19, 4, 5],
+    19: [19, 16, 17, 18, 20, 52, 53],
+    33: [33, 34, 35, 38, 39, 36, 37],
+    36: [36, 37, 33, 34, 38, 39, 35],
+    38: [38, 39, 33, 34, 35, 36, 37],
+    40: [40, 41, 42, 44, 48, 49, 50],
+    46: [46, 45, 40, 41, 48, 14, 12],
+    48: [48, 49, 50, 51, 40, 41, 52, 53, 89, 91],
+    50: [50, 51, 48, 49, 89, 91, 52, 53, 40, 41],
+    52: [52, 53, 54, 50, 51, 89, 92],
+    56: [56, 61, 62, 57, 59, 60, 63, 58],
+    61: [61, 62, 63, 56, 57, 60, 59, 58],
+    62: [62, 63, 61, 56, 57, 60, 59, 58],
+    65: [65, 66, 67, 68, 71, 73],
+    68: [68, 69, 70, 71, 65, 66, 73],
+    71: [71, 68, 69, 70, 72, 73, 65],
+    73: [73, 72, 74, 75, 76, 77, 78, 79, 71],
+    80: [80, 81, 82, 84, 86, 87, 83, 85],
+    81: [81, 80, 82, 84, 86, 87, 83, 85],
+    89: [89, 88, 90, 91, 92, 93, 94, 95, 50, 51],
+}
+# Pool de emergência (família esgotada): nunca piano acústico
+# 0-3, nunca FX/etnico; ordem por proximidade genérica synth.
+_POOL_GM = [62, 63, 50, 51, 81, 82, 89, 91, 16, 17, 38, 39,
+            56, 61, 73, 52, 53, 40, 41, 46, 4, 5, 33, 34,
+            80, 84, 86, 88, 90, 92, 48, 49, 57, 60, 65, 71]
+
+
 class BancoExato:
     """Banco de instrumentos exatos compartilhável entre músicas.
 
-    Cada voz FM única vira um preset SF2 no PROGRAMA GM do
-    instrumento original da voz (trompete=56, baixo synth=38,
-    lead square=80...), com o BANCO como variante da voz
-    dentro daquele programa (banco 0, 1, 2... por programa).
-    Assim o MIDI exato soa certo nos dois mundos: com o SF2
-    carregado, banco+programa selecionam o patch YM2612
-    original; sem o SF2, num player GM comum o programa já é
-    o instrumento original (o banco de variante cai no timbre
-    GM daquele programa) — nunca piano.
+    Cada voz FM única vira um preset SF2 em BANCO 0 com
+    PROGRAMA ÚNICO: o programa GM do instrumento original da
+    voz (trompete=56, baixo synth=38, lead square=80...) e,
+    quando outra voz já ocupou esse programa, o alternativo
+    mais próximo da mesma família GM (metais 56->61->62...,
+    cordas synth 50->51->48...). O MIDI exato só usa program
+    change em banco 0 — sem bank select de variante.
 
-    O esquema anterior (presets sequenciais em banco 0,
-    programa 0, 1, 2...) fazia o MIDI exato soar só pianos e
-    pianos elétricos em qualquer player sem o SF2 carregado,
-    porque programa 0-7 em GM é a família dos pianos
-    (veredito do Athrio, 29/12/2026). Bateria vai no banco
-    128 (preset de percussão), teclas GM.
+    Por quê: bank select não é portável. O esquema anterior
+    (programa GM + banco variante em CC32/LSB) divergia por
+    player: o FluidSynth ignora o CC32 e usa só o CC0/MSB
+    (medido em 29/12/2026: nota isolada banco LSB 1/2/3
+    renderizou bit a bit igual ao banco 0), então o MP3 de
+    prova saía sempre com a voz do banco 0, enquanto um
+    player que honra o LSB tocava a variante — "no MP3 está
+    uma coisa e no soundfont está outra" (Athrio). Codificar
+    a variante no CC0 inverteria o problema (player estilo
+    XG/LSB erraria). Programa único em banco 0 soa igual em
+    qualquer player: com o SF2, cada voz é o patch YM2612
+    original; sem o SF2, cai no instrumento GM da mesma
+    família — nunca piano. Bateria: preset banco 128
+    programa 0, canal 10 sem bank select (padrão GM).
     """
 
     def __init__(self, nome='MD2MIDI instrumentos exatos'):
@@ -3483,10 +3541,17 @@ class BancoExato:
         self.drums = {}         # tecla -> dict(nome, amostras, taxa, origem)
 
     def _novo_preset(self, preset):
-        prog = preset['programa_gm'] & 0x7F
-        variante = sum(1 for p in self.presets
-                       if p['programa'] == prog)
-        preset['banco'] = variante
+        preferido = preset['programa_gm'] & 0x7F
+        if preferido < 4:
+            preferido = 4    # nunca piano acústico GM
+        usados = {p['programa'] for p in self.presets}
+        candidatos = (_ALTERNATIVAS_GM.get(preferido,
+                                           [preferido])
+                      + _POOL_GM
+                      + [p for p in range(4, 96)
+                         if p not in (47, 55)])
+        prog = next(p for p in candidatos if p not in usados)
+        preset['banco'] = 0
         preset['programa'] = prog
         self.presets.append(preset)
         return preset['banco'], preset['programa']
@@ -3502,10 +3567,12 @@ class BancoExato:
         if chave in self._por_chave:
             p = self._por_chave[chave]
             if pitch_min is not None:
-                p['pitch_min'] = min(p.get('pitch_min', 127),
-                                     pitch_min)
-                p['pitch_max'] = max(p.get('pitch_max', 0),
-                                     pitch_max)
+                p['pitch_min'] = pitch_min if \
+                    p.get('pitch_min') is None else min(
+                        p['pitch_min'], pitch_min)
+                p['pitch_max'] = pitch_max if \
+                    p.get('pitch_max') is None else max(
+                        p['pitch_max'], pitch_max)
             return p['banco'], p['programa']
         p = dict(tipo='fm',
                  patch=(patch[0], patch[1],
@@ -3524,10 +3591,12 @@ class BancoExato:
         if chave in self._por_chave:
             p = self._por_chave[chave]
             if pitch_min is not None:
-                p['pitch_min'] = min(p.get('pitch_min', 127),
-                                     pitch_min)
-                p['pitch_max'] = max(p.get('pitch_max', 0),
-                                     pitch_max)
+                p['pitch_min'] = pitch_min if \
+                    p.get('pitch_min') is None else min(
+                        p['pitch_min'], pitch_min)
+                p['pitch_max'] = pitch_max if \
+                    p.get('pitch_max') is None else max(
+                        p['pitch_max'], pitch_max)
             return p['banco'], p['programa']
         p = dict(tipo='psg', patch=None,
                  programa_gm=programa_gm, nome=nome,
@@ -3603,10 +3672,10 @@ class BancoExato:
                               _release_timecents(p),
                               p['tipo'], env_sf2))
             # nome de preset (20 chars): canal/voz/GM no
-            # início, banco variante no fim — dá p/ identificar
+            # início, programa SF2 no fim — dá p/ identificar
             # a voz e o instrumento numa DAW
-            nome_preset = ('%s b%d' % (p['nome'],
-                                       p['banco']))[:20]
+            nome_preset = ('%s p%03d' % (p['nome'],
+                                         p['programa']))[:20]
             instrumentos.append((nome_preset, zonas))
             presets_sf.append((nome_preset, p['banco'],
                                p['programa'], len(instrumentos) - 1))
@@ -3645,8 +3714,8 @@ class BancoExato:
                 continue
             nome_arq = re.sub(r'[^A-Za-z0-9_.-]+', '-',
                               p['nome']).strip('-') or 'voz'
-            nome_arq = 'gm%03d-banco%d-%s.opm' % (
-                p['programa_gm'], p['banco'], nome_arq)
+            nome_arq = 'gm%03d-p%03d-%s.opm' % (
+                p['programa_gm'], p['programa'], nome_arq)
             with open(os.path.join(pasta, nome_arq), 'w',
                       encoding='utf-8') as f:
                 f.write(_opm_texto(p['nome'], p['patch']))
@@ -3818,45 +3887,45 @@ VOZES_CONHECIDAS = {
     ('5f1fbc6c090c', 'baixo'): (38, 'GHZ FM2: baixo synth'),
     ('19b2c3351bac', 'harmonia'): (4, 'GHZ FM3-5: piano elétrico'),
     ('e8b91c3aa1d4', 'harmonia'): (4, 'GHZ FM4-5: piano elétrico'),
-    ('a4dbd982ae34', 'harmonia'): (48, 'GHZ FM3-4: cordas'),
+    ('a4dbd982ae34', 'harmonia'): (50, 'GHZ FM3-4: cordas'),
     ('1de9e5e4f589', 'melodia'): (16, 'EHZ intro: órgão'),
-    ('1de9e5e4f589', 'contramelodia'): (48, 'EHZ: cordas'),
+    ('1de9e5e4f589', 'contramelodia'): (50, 'EHZ: cordas'),
     ('e09f7ffe8bd2', 'melodia'): (61, 'EHZ: metais'),
-    ('e09f7ffe8bd2', 'contramelodia'): (48, 'EHZ: cordas'),
+    ('e09f7ffe8bd2', 'contramelodia'): (50, 'EHZ: cordas'),
     ('e2998270902e', 'melodia'): (61, 'EHZ: metais'),
-    ('e2998270902e', 'contramelodia'): (48, 'EHZ: cordas'),
+    ('e2998270902e', 'contramelodia'): (50, 'EHZ: cordas'),
     ('9bbbf95691dd', 'melodia'): (61, 'EHZ: metais'),
     ('3dcee6be83f7', 'melodia'): (61, 'EHZ: metais'),
-    ('3dcee6be83f7', 'contramelodia'): (48, 'EHZ: cordas'),
-    ('3778d72d8efb', 'contramelodia'): (48, 'EHZ: cordas'),
-    ('ae88bf7328b6', 'contramelodia'): (48, 'EHZ: cordas'),
+    ('3dcee6be83f7', 'contramelodia'): (50, 'EHZ: cordas'),
+    ('3778d72d8efb', 'contramelodia'): (50, 'EHZ: cordas'),
+    ('ae88bf7328b6', 'contramelodia'): (50, 'EHZ: cordas'),
     ('227e2167723e', 'contramelodia'): (61, 'EHZ: metais'),
     # CPZ/ARZ/HPZ (29/12/2026): patches conferidos idênticos
     # aos registradores do VGM e GM validado por função +
     # render GM (TimGM) contra o VGM, como GHZ/EHZ.
-    ('fe2fc5e6e7b6', 'harmonia'): (48, 'CPZ FM1: cordas'),
-    ('32dd4d6e375d', 'harmonia'): (48, 'CPZ FM1: cordas'),
-    ('47df58bdf8ff', 'harmonia'): (48, 'CPZ FM1: cordas'),
+    ('fe2fc5e6e7b6', 'harmonia'): (50, 'CPZ FM1: cordas'),
+    ('32dd4d6e375d', 'harmonia'): (50, 'CPZ FM1: cordas'),
+    ('47df58bdf8ff', 'harmonia'): (50, 'CPZ FM1: cordas'),
     ('b077d2685662', 'baixo'): (33, 'CPZ FM2: baixo elétrico'),
     ('fe2fc5e6e7b6', 'ritmica'): (4, 'CPZ FM3: piano elétrico'),
     ('7b08e8fdbade', 'ritmica'): (4, 'CPZ FM3: piano elétrico'),
-    ('7792899b1797', 'harmonia'): (48, 'CPZ FM4: cordas'),
+    ('7792899b1797', 'harmonia'): (50, 'CPZ FM4: cordas'),
     ('7792899b1797', 'melodia'): (56, 'CPZ FM5: trompete'),
     ('fe2fc5e6e7b6', 'melodia'): (56, 'CPZ FM5: trompete'),
     ('ce44e4ab4dcc', 'baixo'): (38, 'ARZ FM1: baixo synth'),
-    ('c618e04e1a77', 'contramelodia'): (48, 'ARZ FM2: cordas'),
-    ('8edc356abf5d', 'contramelodia'): (48, 'ARZ FM2: cordas'),
+    ('c618e04e1a77', 'contramelodia'): (50, 'ARZ FM2: cordas'),
+    ('8edc356abf5d', 'contramelodia'): (50, 'ARZ FM2: cordas'),
     ('c618e04e1a77', 'melodia'): (56, 'ARZ FM3: trompete'),
     ('8edc356abf5d', 'melodia'): (61, 'ARZ FM3: metais'),
-    ('729705ca7954', 'harmonia'): (48, 'ARZ FM4: cordas'),
-    ('957e36ed8f29', 'harmonia'): (48, 'ARZ FM4: cordas'),
-    ('c618e04e1a77', 'harmonia'): (48, 'ARZ FM4: cordas'),
-    ('ef2dbaba39fa', 'harmonia'): (48, 'ARZ FM5: cordas'),
+    ('729705ca7954', 'harmonia'): (50, 'ARZ FM4: cordas'),
+    ('957e36ed8f29', 'harmonia'): (50, 'ARZ FM4: cordas'),
+    ('c618e04e1a77', 'harmonia'): (50, 'ARZ FM4: cordas'),
+    ('ef2dbaba39fa', 'harmonia'): (50, 'ARZ FM5: cordas'),
     ('2e02102f7606', 'melodia'): (56, 'HPZ FM1: trompete'),
     ('896e55b914a5', 'baixo'): (38, 'HPZ FM2: baixo synth'),
-    ('1f2e2bc8d809', 'harmonia'): (48, 'HPZ FM3: cordas'),
+    ('1f2e2bc8d809', 'harmonia'): (50, 'HPZ FM3: cordas'),
     ('2e02102f7606', 'contramelodia'): (16, 'HPZ FM4: órgão'),
-    ('29b38e3b4045', 'harmonia'): (48, 'HPZ FM5: cordas'),
+    ('29b38e3b4045', 'harmonia'): (50, 'HPZ FM5: cordas'),
 }
 
 def programa_gm_da_voz(patch, canal, nome_ins=''):
@@ -3872,7 +3941,12 @@ def programa_gm_da_voz(patch, canal, nome_ins=''):
                       + descricao)
     dica = _dica(nome_ins, _DICAS_FAMILIA)
     if dica and FAMILIA_PROGRAMA.get(dica) is not None:
-        return FAMILIA_PROGRAMA[dica], (
+        prog_dica = FAMILIA_PROGRAMA[dica]
+        if prog_dica < 4:
+            # piano acústico GM nunca: patch FM "piano" é
+            # piano elétrico do chip
+            prog_dica = 4
+        return prog_dica, (
             'nome do instrumento "%s" manda' % nome_ins)
     prog, _familia, motivo = _gm_por_patch_funcao(
         patch, canal.get('funcao'))
@@ -4019,9 +4093,14 @@ def converter(entrada, saida, titulo=None, bpm_forcado=None,
                 n['vel'] = _vel_de_atenuacao_db(4.5 + att * 0.5)
     if exatos and banco_exato is None:
         banco_exato = BancoExato(titulo)
+    if exatos and any(c['tipo'] == 'psg' and not c.get('bateria')
+                      for c in canais):
+        # PSG quadrada reserva o programa 80 (lead square)
+        # antes das vozes FM, p/ não cair no alternativo
+        banco_exato.registrar_psg()
     # instrumento por voz: programa GM certo de cada voz usada
     # (troca de programa quando a voz muda) e, no modo exato,
-    # banco SF2 próprio por voz com o patch original
+    # preset SF2 banco 0 programa único por voz, patch original
     for c in canais:
         c['vozes_usadas'] = []
         if not c.get('bateria') and c['tipo'] == 'fm':

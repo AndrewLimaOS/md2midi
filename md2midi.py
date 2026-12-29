@@ -4445,6 +4445,414 @@ def converter(entrada, saida, titulo=None, bpm_forcado=None,
     return auditoria
 
 
+# ------------------------------------------------------------------
+# Seleção dos melhores presets de um SF2 p/ o MIDI convertido
+# (treino do Athrio, 29/12/2026, a partir da Green Hill STH):
+# o preset certo é escolhido por voz/função/fase a partir do
+# NOME do preset dentro do SF2 (como no Polyphone: jogo + fase
+# + instrumento, ex. "S1 GHZ Choir"), sem forçar o timbre de
+# uma música nas outras — sem preset nomeado da fase, vence a
+# família/timbre mais próximo medido pelo programa GM da voz.
+# Correções de registro/volume aprendidas no ouvido dele:
+# - arpejo da intro (cadeia rápida desde o tick 0) com preset
+#   Marimba/Chime nomeado da fase usa esse preset, não brass;
+# - brass synth acima de 76 desce uma oitava (estava uma
+#   oitava acima do normal na Green Hill);
+# - voz synth de harmonia/contramelodia sobe uma oitava
+#   (o choir de fundo estava uma oitava abaixo; a melodia já
+#   vai na oitava apresentada e ganha presença);
+# - strings e choir ganham velocity dentro do canal (perdiam
+#   p/ brass/baixo no mesmo canal e não se ouviam).
+# ------------------------------------------------------------------
+
+def ler_presets_sf2(caminho):
+    """Presets (banco/programa/nome) do cabeçalho phdr do SF2."""
+    d = open(caminho, 'rb').read()
+    i = d.find(b'phdr')
+    if i < 0:
+        raise ValueError('SF2 sem phdr: %s' % caminho)
+    size = struct.unpack('<I', d[i + 4:i + 8])[0]
+    out = []
+    for k in range(size // 38):
+        off = i + 8 + k * 38
+        nome = d[off:off + 20].split(b'\x00')[0].decode(
+            'latin1').strip()
+        prog, bank = struct.unpack('<HH', d[off + 20:off + 24])
+        if nome and nome != 'EOP' and set(nome) != {'-'}:
+            out.append(dict(banco=bank, programa=prog, nome=nome))
+    return out
+
+
+def _palavras_instrumento(gm):
+    tabela = [
+        (range(0, 6), ['Piano']), ([6], ['Harpsichord']),
+        ([7], ['Clavinet']), (range(8, 16), ['Marimba', 'Chime']),
+        (range(16, 20), ['Organ']),
+        (range(20, 24), ['Accordion', 'Harmonica']),
+        (range(24, 32), ['Guitar']), (range(32, 40), ['Bass']),
+        ([40, 41], ['Violin']), ([42, 43], ['Bass']),
+        ([44, 45], ['Strings', 'Pizzicato']), ([46], ['Harp']),
+        ([47], ['Timpani']), (range(48, 52), ['Strings', 'Saw']),
+        ([52, 53, 54, 85], ['Choir']), ([55], ['Orch Hit']),
+        ([56], ['Trumpet']), ([57], ['Trombone']), ([58], ['Tuba']),
+        ([59], ['Mute Trumpet', 'Trumpet']), ([60], ['Trombone']),
+        ([61, 62, 63], ['Brass']), (range(64, 68), ['Sax']),
+        ([68], ['Strings']), ([69], ['Sax']), ([70], ['Strings']),
+        ([71], ['Flute']), ([72], ['Lead']),
+        ([73], ['Organ', 'Flute']), ([74, 75, 77], ['Flute']),
+        ([76, 79, 80], ['Square']), ([78], ['Whistle']),
+        ([81, 82, 83, 84], ['Lead', 'Square', 'Trumpet']),
+        ([86, 87, 88], ['Chime', 'Brass']),
+        ([89, 90], ['Brass', 'Strings']),
+        (range(91, 96), ['Lead', 'Choir']),
+        (range(96, 104), ['Chime', 'Lead', 'Guitar']),
+        ([104, 105], ['Banjo', 'Sitar']),
+        ([106, 107], ['Koto', 'Harpsichord']),
+        (range(108, 112), ['Marimba', 'Lead', 'Violin']),
+        (range(112, 116), ['Chime', 'SteelDrum', 'Click']),
+        ([116], ['Timpani']), ([117, 118], ['Tom', 'Syn Drum']),
+        ([119], ['Cymbal']), (range(120, 128), ['Noise', 'Chime']),
+    ]
+    if gm is None:
+        return []
+    for rng, ws in tabela:
+        if gm in rng:
+            return ws
+    return []
+
+
+def escolher_preset_sf2(presets, jogo, tokens, gm, funcao,
+                        canal_origem, ordem_variante=0):
+    """Melhor preset p/ uma voz: nome (jogo+fase+instrumento)
+    manda; sem nome da fase, família/programa mais próximo."""
+    if canal_origem.startswith('PSG') and gm == 80:
+        nome = ('PSG Square1' if canal_origem == 'PSG1'
+                else 'PSG Square2')
+        for p in presets:
+            if p['nome'] == nome:
+                return p, 'nome PSG do canal'
+    ws = _palavras_instrumento(gm)
+    cand = []
+    for p in presets:
+        nome = p['nome']
+        if p['banco'] == 128:
+            continue
+        s = 0
+        motivos = []
+        jogo_preset = nome.split()[0] if nome.split() else ''
+        if jogo and jogo_preset == jogo:
+            s += 50
+            motivos.append('jogo')
+        elif jogo_preset in ('S3', 'SK', 'S3DB'):
+            s -= 60
+        elif jogo_preset in ('S1', 'S2'):
+            s += 5
+        else:
+            s += 20
+        fase = any(
+            re.search(r'(?<![A-Z0-9])' + re.escape(t)
+                      + r'(?![A-Z0-9])', nome)
+            or re.search(r'(?<![A-Z0-9])' + re.escape(t) + r'\d',
+                         nome)
+            for t in tokens)
+        instr = next((w for w in ws
+                      if w.lower() in nome.lower()), None)
+        if instr:
+            s += 90
+            motivos.append('instrumento ' + instr)
+        if fase and instr:
+            s += 120
+            motivos.append('fase')
+        elif fase:
+            s += 10
+        if '2P' in nome and not any('2P' in t for t in tokens):
+            s -= 25
+        if p['programa'] == gm:
+            s += 35
+            motivos.append('programa GM')
+        if p['banco'] == 0:
+            s += 5
+        cand.append((s, -p['banco'], -p['programa'], p,
+                     '+'.join(motivos)))
+    cand.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
+    topo = cand[0][0]
+    empatados = [c for c in cand if c[0] == topo]
+    if len(empatados) > 1 and 'fase' in empatados[0][4]:
+        empatados.sort(key=lambda c: c[3]['nome'])
+        esc = empatados[min(ordem_variante, len(empatados) - 1)]
+    else:
+        esc = cand[0]
+    return esc[3], esc[4] or 'familia mais proxima'
+
+
+def _preset_arpejo_nomeado(presets, jogo, tokens):
+    cand = [p for p in presets
+            if p['nome'].split() and p['nome'].split()[0] == jogo
+            and any(t in p['nome'].split() for t in tokens)
+            and any(w in p['nome'] for w in ('Marimba', 'Chime'))]
+    if not cand:
+        return None
+    cand.sort(key=lambda p: (0 if 'Marimba' in p['nome'] else 1,
+                             p['banco'], p['programa']))
+    return cand[0]
+
+
+def _parse_midi_generico(caminho):
+    d = open(caminho, 'rb').read()
+    if d[:4] != b'MThd':
+        raise ValueError('MIDI invalido: %s' % caminho)
+    hlen = struct.unpack('>I', d[4:8])[0]
+    header = d[:8 + hlen]
+    ppq = struct.unpack('>H', d[12:14])[0]
+    pos = 8 + hlen
+    tracks = []
+    while pos < len(d):
+        typ = d[pos:pos + 4]
+        ln = struct.unpack('>I', d[pos + 4:pos + 8])[0]
+        chunk = d[pos + 8:pos + 8 + ln]
+        pos += 8 + ln
+        if typ != b'MTrk':
+            continue
+        evs = []
+        i = tick = status = 0
+        while i < len(chunk):
+            delta = 0
+            while True:
+                b = chunk[i]
+                i += 1
+                delta = (delta << 7) | (b & 0x7F)
+                if not b & 0x80:
+                    break
+            tick += delta
+            if chunk[i] >= 0x80:
+                status = chunk[i]
+                i += 1
+            if status == 0xFF:
+                meta = chunk[i]
+                i += 1
+                ln2 = 0
+                while True:
+                    b = chunk[i]
+                    i += 1
+                    ln2 = (ln2 << 7) | (b & 0x7F)
+                    if not b & 0x80:
+                        break
+                evs.append([tick, bytes([0xFF, meta])
+                            + _vlq(ln2) + chunk[i:i + ln2]])
+                i += ln2
+            elif status in (0xF0, 0xF7):
+                ln2 = 0
+                while True:
+                    b = chunk[i]
+                    i += 1
+                    ln2 = (ln2 << 7) | (b & 0x7F)
+                    if not b & 0x80:
+                        break
+                evs.append([tick, bytes([status]) + _vlq(ln2)
+                            + chunk[i:i + ln2]])
+                i += ln2
+            else:
+                n = 1 if (status & 0xF0) in (0xC0, 0xD0) else 2
+                evs.append([tick, bytes([status])
+                            + chunk[i:i + n]])
+                i += n
+        tracks.append(evs)
+    return header, ppq, tracks
+
+
+def _escrever_midi_generico(caminho, header, tracks):
+    out = bytearray(header)
+    for evs in tracks:
+        evs = sorted(evs, key=lambda e: e[0])
+        chunk = bytearray()
+        last = 0
+        for tick, data in evs:
+            chunk += _vlq(tick - last) + data
+            last = tick
+        out += b'MTrk' + struct.pack('>I', len(chunk)) + chunk
+    with open(caminho, 'wb') as f:
+        f.write(out)
+
+
+def mapear_midi_presets(src, dst, auditoria, presets, jogo=None,
+                        tokens=()):
+    """Reescreve o MIDI convertido p/ os melhores presets do
+    SF2 (CC0=banco do preset + program change), com as
+    correções de registro/volume do cabeçalho desta seção.
+    Devolve as linhas de decisão p/ auditoria."""
+    tokens = list(tokens or ())
+    header, ppq, tracks = _parse_midi_generico(src)
+    # notas por (canal, programa) p/ detectar arpejo da intro
+    notas_cp = {}
+    for evs in tracks:
+        prog_atual = {}
+        for tick, data in sorted(evs, key=lambda e: e[0]):
+            st = data[0]
+            if (st & 0xF0) == 0xC0:
+                prog_atual[(st & 0x0F) + 1] = data[1]
+            elif (st & 0xF0) == 0x90 and data[2] > 0:
+                canal = (st & 0x0F) + 1
+                notas_cp.setdefault(
+                    (canal, prog_atual.get(canal)), []).append(tick)
+    arp = _preset_arpejo_nomeado(presets, jogo, tokens)
+    intro_ate = {}
+    if arp:
+        for (canal, prog), ticks in notas_cp.items():
+            ticks.sort()
+            if not ticks or ticks[0] > ppq // 2:
+                continue
+            fim = ticks[0]
+            for a, b in zip(ticks, ticks[1:]):
+                if b - a <= ppq // 2:
+                    fim = b
+                else:
+                    break
+            # cadeia rápida desde o início = arpejo da intro
+            if fim - ticks[0] >= 2 * ppq and len(
+                    [t for t in ticks if t <= fim]) >= 12:
+                intro_ate[(canal, prog)] = fim
+    mapa = {}
+    linhas = []
+    contagem = {}
+    for canal in auditoria['canais']:
+        vozes = canal.get('vozes_usadas') or []
+        if not vozes:
+            continue
+        gaps = None
+        for v in vozes:
+            chave_var = (canal['canal_origem'], v['programa_gm'])
+            ordem = contagem.get(chave_var, 0)
+            contagem[chave_var] = ordem + 1
+            preset, motivo = escolher_preset_sf2(
+                presets, jogo, tokens, v['programa_gm'],
+                canal['funcao'], canal['canal_origem'], ordem)
+            # arpejo PSG denso com preset nomeado da fase
+            ticks = notas_cp.get(
+                (canal['canal_midi'], v['programa_sf2']), [])
+            if (arp and canal['canal_origem'].startswith('PSG')
+                    and 'noise' not in canal['canal_origem']
+                    and len(ticks) > 8):
+                gaps = sorted(b - a for a, b in zip(
+                    sorted(ticks), sorted(ticks)[1:]))
+                gap = gaps[len(gaps) // 2] if gaps else None
+                if canal['funcao'] == 'arpejo' or (
+                        gap is not None and gap <= 0.75 * ppq):
+                    preset = arp
+                    motivo = ('arpejo PSG (gap mediano %s ticks) '
+                              '-> preset nomeado da fase' % gap)
+            semi = 0
+            if v['programa_gm'] == 54:
+                # melodia e fundo: choir na oitava apresentada
+                # (carrier MUL=2 do patch; sem isto o choir
+                # soava uma oitava abaixo do normal)
+                semi = 12
+                motivo += ('; +12 semitons (choir na oitava '
+                           'apresentada)')
+            ganho_vel = 1.0
+            if 'Strings' in preset['nome']:
+                ganho_vel = 2.0
+                motivo += '; velocity x2 (strings audiveis)'
+            elif 'Choir' in preset['nome']:
+                ganho_vel = 1.5
+                motivo += '; velocity x1.5 (choir presente)'
+            elif 'Marimba' in preset['nome'] or 'Chime' in preset['nome']:
+                ganho_vel = 1.8
+                motivo += '; velocity x1.8 (arpejo presente)'
+            elif 'Brass' in preset['nome']:
+                ganho_vel = 0.85
+                motivo += '; velocity x0.85 (brass no volume certo)'
+            mapa[(canal['canal_midi'], v['programa_sf2'])] = dict(
+                preset=preset, semi=semi, ganho_vel=ganho_vel,
+                gm=v['programa_gm'])
+            linhas.append(dict(
+                canal_origem=canal['canal_origem'],
+                funcao=canal['funcao'], voz=v['voz'],
+                programa_gm=v['programa_gm'],
+                instrumento=v.get('instrumento'),
+                preset_sf2='%03d-%03d %s' % (
+                    preset['banco'], preset['programa'],
+                    preset['nome']),
+                transposicao_semitons=semi, motivo=motivo))
+    if arp and intro_ate:
+        linhas.append(dict(
+            canal_origem='intro', funcao='arpejo', voz='-',
+            programa_gm=None, instrumento='Arpejo da intro',
+            preset_sf2='%03d-%03d %s' % (
+                arp['banco'], arp['programa'], arp['nome']),
+            transposicao_semitons=0,
+            motivo='arpejo da intro (cadeia rapida desde o '
+                   'tick 0) -> preset nomeado da fase: '
+                   + ', '.join('canal %d prog %s ate tick %d'
+                               % (c, p, f)
+                               for (c, p), f in
+                               sorted(intro_ate.items()))))
+    for evs in tracks:
+        novos = []
+        prog_atual = {}
+        preset_atual = {}
+        for tick, data in sorted(evs, key=lambda e: e[0]):
+            st = data[0]
+            canal = (st & 0x0F) + 1
+            if (st & 0xF0) == 0xB0 and data[1] in (0, 32):
+                continue
+            if (st & 0xF0) == 0xC0:
+                prog_atual[canal] = data[1]
+                item = mapa.get((canal, data[1]))
+                if item and canal != 10:
+                    preset = item['preset']
+                    novos.append([tick, bytes(
+                        [0xB0 | (canal - 1), 0, preset['banco']])])
+                    novos.append([tick, bytes(
+                        [st, preset['programa']])])
+                    preset_atual[canal] = preset
+                    continue
+            if (st & 0xF0) in (0x80, 0x90):
+                item = mapa.get((canal, prog_atual.get(canal)))
+                if item:
+                    pitch, vel = data[1], data[2]
+                    # arpejo da intro troca p/ Marimba nomeado
+                    fim_intro = intro_ate.get(
+                        (canal, prog_atual.get(canal)))
+                    if (arp and fim_intro is not None
+                            and (st & 0xF0) == 0x90 and data[2] > 0
+                            and tick <= fim_intro
+                            and preset_atual.get(canal) != arp):
+                        novos.append([tick, bytes(
+                            [0xB0 | (canal - 1), 0, arp['banco']])])
+                        novos.append([tick, bytes(
+                            [0xC0 | (canal - 1), arp['programa']])])
+                        preset_atual[canal] = arp
+                    elif (fim_intro is not None
+                            and (st & 0xF0) == 0x90 and data[2] > 0
+                            and tick > fim_intro
+                            and preset_atual.get(canal) == arp):
+                        preset = item['preset']
+                        novos.append([tick, bytes(
+                            [0xB0 | (canal - 1), 0,
+                             preset['banco']])])
+                        novos.append([tick, bytes(
+                            [0xC0 | (canal - 1),
+                             preset['programa']])])
+                        preset_atual[canal] = preset
+                    semi = item['semi']
+                    # brass synth alto desce uma oitava
+                    if (item['gm'] in (61, 62, 63)
+                            and pitch >= 77
+                            and preset_atual.get(canal) != arp):
+                        semi -= 12
+                    pitch = max(0, min(127, pitch + semi))
+                    if (st & 0xF0) == 0x90 and vel > 0:
+                        ganho = item['ganho_vel']
+                        if preset_atual.get(canal) == arp:
+                            ganho = 1.8
+                        vel = max(1, min(127, round(vel * ganho)))
+                    data = bytes([st, pitch, vel])
+            novos.append([tick, data])
+        evs[:] = novos
+    _escrever_midi_generico(dst, header, tracks)
+    return linhas
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(
         prog='md2midi',
@@ -4486,6 +4894,16 @@ def main(argv=None):
     ap.add_argument('--patches', default=None,
                     help='pasta dos patches .opm (padrão: '
                     '<nome>-patches/)')
+    ap.add_argument('--soundfont', '--presets-sf2',
+                    dest='presets_sf2', default=None,
+                    help='SF2 de presets nomeados (ex.: STH.sf2): '
+                    'gera <nome>-presets.mid com o melhor preset '
+                    'por voz/função/fase, lido do nome do preset')
+    ap.add_argument('--jogo', default=None,
+                    help='jogo p/ preset nomeado (ex.: S1, S2)')
+    ap.add_argument('--zona', default=None,
+                    help='zona/fase p/ preset nomeado (ex.: GHZ); '
+                    'várias separadas por vírgula')
     args = ap.parse_args(argv)
     saida = args.saida
     if not saida:
@@ -4508,6 +4926,22 @@ def main(argv=None):
     except (ValueError, OSError) as e:
         print('MD2MIDI: %s' % e, file=sys.stderr)
         return 1
+    if args.presets_sf2:
+        presets = ler_presets_sf2(args.presets_sf2)
+        caminho_presets = (os.path.splitext(saida)[0]
+                           + '-presets.mid')
+        linhas = mapear_midi_presets(
+            saida, caminho_presets, auditoria, presets,
+            jogo=args.jogo,
+            tokens=[t.strip() for t in (args.zona or '').split(',')
+                    if t.strip()])
+        auditoria['presets_sf2'] = dict(
+            arquivo=os.path.basename(args.presets_sf2),
+            jogo=args.jogo, zona=args.zona,
+            midi=os.path.basename(caminho_presets),
+            decisoes=linhas)
+        print('MD2MIDI: presets -> %s (%d decisões)'
+              % (caminho_presets, len(linhas)))
     if not args.sem_auditoria:
         caminho_aud = os.path.splitext(saida)[0] + '-auditoria.json'
         with open(caminho_aud, 'w', encoding='utf-8') as f:

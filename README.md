@@ -110,7 +110,9 @@ Or drag a `.fur`/`.vgm`/`.vgz`/SMPS `.bin`/SMPS2ASM `.asm` onto
 Options: `-o/--saida`, `--titulo`, `--bpm` (force tempo),
 `--compasso` (force time signature, e.g. `3/4`), `--sem-auditoria`,
 `--instrumentos-exatos` (exact SF2 + `.opm` patches, below),
-`--sf2 <path>`, `--patches <folder>`.
+`--sf2 <path>`, `--patches <folder>`,
+`--soundfont <file.sf2>` (preset selection by name, below),
+`--jogo`, `--zona`.
 
 ## Exact instruments (GM + SF2)
 
@@ -194,6 +196,72 @@ fluidsynth song-exatos.sf2 song.mid   # original FM patches
   first.
 - `.opm` files carry the raw patch per voice for Furnace/OPM
   editors; `indice.json` maps SF2 program + GM program to patch parameters.
+
+## Optional: convert into a SoundFont's presets (`--soundfont`)
+
+Optionally, MD2MIDI can choose the presets of the song from the
+**preset names inside a SoundFont you supply** — for example the
+STH.sf2 Sonic bank, or other YM2612/Mega Drive family
+SoundFonts from Musical Artifacts. It reads the preset names
+from the SF2 header (the same list Polyphone shows: bank,
+program, name like `S1 GHZ Choir`), picks the best preset per
+voice/function/zone by name (game + zone + instrument), and
+writes an extra **`<name>-presets.mid`** mapped to that
+SoundFont, besides the GM/exact MIDI. Without a named preset
+for the zone, the closest family/program wins — one song's
+timbre is never forced onto another. Register/volume rules
+learned by ear apply: intro arpeggio chains use the zone's
+named Marimba/Chime preset, synth brass above pitch 76 drops
+an octave, synth-voice choir goes up to the presented octave,
+and strings/choir get velocity presence inside the channel.
+
+```sh
+python3 md2midi.py song.s -o song.mid --instrumentos-exatos \
+    --soundfont STH.sf2 --jogo S1 --zona GHZ
+# -> song-presets.mid, to play with STH.sf2 loaded
+fluidsynth STH.sf2 song-presets.mid
+```
+
+Example YM2612/Mega Drive SoundFonts (download them from the
+authors; MD2MIDI does not redistribute third-party SoundFonts,
+and each keeps its own license — check it on the artifact page):
+
+- STH.sf2 (Sonic the Hedgehog Soundfont):
+  https://musical-artifacts.com/artifacts/6271/STH.sf2
+- YM2612 Soundfont v1.1:
+  https://musical-artifacts.com/artifacts/9727/YM2612_Soundfont_v1.1.sf2
+- Sonic 2 Prototype Soundfont:
+  https://musical-artifacts.com/artifacts/7801/Sonic_2_Prototype_Soundfont.sf2
+- YM2612:
+  https://musical-artifacts.com/artifacts/10770/YM2612.sf2
+- Sonic ERaZor Soundfont:
+  https://musical-artifacts.com/artifacts/7304/Sonic_ERaZor_Soundfont.sf2
+- Sonic 3 Movie Promo Cart Soundfont:
+  https://musical-artifacts.com/artifacts/6698/Sonic_3_Movie_Promo_Cart_Soundfont.sf2
+- SMPS Brass:
+  https://musical-artifacts.com/artifacts/6488/SMPS_Brass.sf2
+- General MEGA Drive SF2:
+  https://musical-artifacts.com/artifacts/5962/General_MEGA_Drive_SF2_.sf2
+- Defle2612 GM:
+  https://musical-artifacts.com/artifacts/2176/Defle2612_GM.sf2
+- YM2612 (1931):
+  https://musical-artifacts.com/artifacts/1931/YM2612.sf2
+- The Ultimate Megadrive Soundfont:
+  https://musical-artifacts.com/artifacts/24/The_Ultimate_Megadrive_Soundfont.zip
+- GenesiSF:
+  https://www.musical-artifacts.com/artifacts/6423/GenesiSF.SF2
+- The Absolute Sega FM Soundfont V2:
+  https://musical-artifacts.com/artifacts/2268/The_Absolute_Sega_FM_Soundfont_V2.sf2
+- GEMS.sf2:
+  https://www.mediafire.com/file/20mxd07txfhs8w7/GEMS.sf2/file
+- Segapede:
+  https://musical-artifacts.com/artifacts/4560/Segapede.sf2
+- More: https://musical-artifacts.com/artifacts?utf8=%E2%9C%93&q=mega+drive
+
+Tested with `--soundfont`: STH.sf2 (named presets per zone),
+GenesiSF and a Sonic 2 bank (GM-family names). The others are
+catalogued examples; Musical Artifacts blocks automated
+download, so grab them in the browser and pass the file path.
 
 ## How each input is read
 
@@ -472,6 +540,74 @@ fluidsynth musica-exatos.sf2 musica.mid   # patches FM originais
 - Os `.opm` carregam o patch cru por voz para editores
   Furnace/OPM; o `indice.json` mapeia programa SF2 + programa GM aos
   parâmetros do patch.
+
+## Opcional: converter p/ presets de um SoundFont (`--soundfont`)
+
+Opcionalmente, o MD2MIDI escolhe os presets da música a partir
+dos **nomes dos presets dentro de um SoundFont que você
+passa** — por exemplo o STH.sf2 do Sonic, ou outros
+SoundFonts da família YM2612/Mega Drive do Musical Artifacts.
+Ele lê os nomes dos presets do cabeçalho do SF2 (a mesma lista
+do Polyphone: banco, programa, nome como `S1 GHZ Choir`),
+escolhe o melhor preset por voz/função/fase pelo nome (jogo +
+fase + instrumento) e gera um **`<nome>-presets.mid`** extra
+mapeado p/ esse SoundFont, além do MIDI GM/exato. Sem preset
+nomeado da fase, vence a família/programa mais próximo — o
+timbre de uma música nunca é forçado nas outras. Valem as
+regras de registro/volume aprendidas no ouvido: arpejo da
+intro usa o preset Marimba/Chime nomeado da fase, metais
+synth acima da nota 76 descem uma oitava, choir de voz synth
+sobe p/ a oitava apresentada, e strings/choir ganham
+presença de velocity dentro do canal.
+
+```sh
+python3 md2midi.py musica.s -o musica.mid --instrumentos-exatos \
+    --soundfont STH.sf2 --jogo S1 --zona GHZ
+# -> musica-presets.mid, p/ tocar com o STH.sf2 carregado
+fluidsynth STH.sf2 musica-presets.mid
+```
+
+Exemplos de SoundFonts YM2612/Mega Drive (baixe dos autores;
+o MD2MIDI não redistribui SoundFont de terceiros, e cada um
+mantém sua licença — confira na página do artefato):
+
+- STH.sf2 (Sonic the Hedgehog Soundfont):
+  https://musical-artifacts.com/artifacts/6271/STH.sf2
+- YM2612 Soundfont v1.1:
+  https://musical-artifacts.com/artifacts/9727/YM2612_Soundfont_v1.1.sf2
+- Sonic 2 Prototype Soundfont:
+  https://musical-artifacts.com/artifacts/7801/Sonic_2_Prototype_Soundfont.sf2
+- YM2612:
+  https://musical-artifacts.com/artifacts/10770/YM2612.sf2
+- Sonic ERaZor Soundfont:
+  https://musical-artifacts.com/artifacts/7304/Sonic_ERaZor_Soundfont.sf2
+- Sonic 3 Movie Promo Cart Soundfont:
+  https://musical-artifacts.com/artifacts/6698/Sonic_3_Movie_Promo_Cart_Soundfont.sf2
+- SMPS Brass:
+  https://musical-artifacts.com/artifacts/6488/SMPS_Brass.sf2
+- General MEGA Drive SF2:
+  https://musical-artifacts.com/artifacts/5962/General_MEGA_Drive_SF2_.sf2
+- Defle2612 GM:
+  https://musical-artifacts.com/artifacts/2176/Defle2612_GM.sf2
+- YM2612 (1931):
+  https://musical-artifacts.com/artifacts/1931/YM2612.sf2
+- The Ultimate Megadrive Soundfont:
+  https://musical-artifacts.com/artifacts/24/The_Ultimate_Megadrive_Soundfont.zip
+- GenesiSF:
+  https://www.musical-artifacts.com/artifacts/6423/GenesiSF.SF2
+- The Absolute Sega FM Soundfont V2:
+  https://musical-artifacts.com/artifacts/2268/The_Absolute_Sega_FM_Soundfont_V2.sf2
+- GEMS.sf2:
+  https://www.mediafire.com/file/20mxd07txfhs8w7/GEMS.sf2/file
+- Segapede:
+  https://musical-artifacts.com/artifacts/4560/Segapede.sf2
+- Mais: https://musical-artifacts.com/artifacts?utf8=%E2%9C%93&q=mega+drive
+
+Testados com `--soundfont`: STH.sf2 (presets nomeados por
+fase), GenesiSF e um banco Sonic 2 (nomes de família GM). Os
+demais são exemplos catalogados; o Musical Artifacts bloqueia
+download automatizado, então baixe no navegador e passe o
+caminho do arquivo.
 
 ## Como cada entrada é lida
 

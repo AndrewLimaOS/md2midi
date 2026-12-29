@@ -6,6 +6,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [Português abaixo](#português).
 
+## [0.12.0] - 2026-12-29
+
+### Added
+
+- **Optional SoundFont preset selection (`--soundfont`)**: MD2MIDI
+  reads the preset names inside a SoundFont you supply (STH.sf2
+  or other YM2612/Mega Drive family banks from Musical
+  Artifacts; catalogue with links in the README, no third-party
+  SoundFont redistributed), picks the best preset per
+  voice/function/zone by name (game + zone + instrument, e.g.
+  `S1 GHZ Choir`; closest family/program when no named preset
+  exists, never forcing one song's timbre onto another), and
+  writes `<name>-presets.mid` besides the GM/exact MIDI.
+  `--jogo`/`--zona` name the game/zone. Register/volume rules
+  learned by ear on Green Hill: intro arpeggio chains use the
+  zone's named Marimba/Chime preset (not brass), synth brass
+  above pitch 76 drops an octave (it was an octave too high),
+  synth-voice choir rises to the presented octave (it was an
+  octave too low), strings/choir get velocity presence inside
+  the channel (they were inaudible), brass sits slightly back.
+  Tested with STH.sf2 (named presets per zone), GenesiSF and a
+  Sonic 2 bank (GM-family names) on Green Hill/Emerald Hill.
+  Regression: Vidro e Sol 335 notes/132 BPM, Megville
+  1635 notes/158 BPM unchanged.
+
+## [0.12.0] - 2026-12-29
+
+### Adicionado
+
+- **Seleção opcional de presets de SoundFont (`--soundfont`)**:
+  o MD2MIDI lê os nomes dos presets dentro de um SoundFont que
+  você passa (STH.sf2 ou outros bancos da família
+  YM2612/Mega Drive do Musical Artifacts; catálogo com links
+  no README, nenhum SoundFont de terceiros redistribuído),
+  escolhe o melhor preset por voz/função/fase pelo nome (jogo
+  + fase + instrumento, ex. `S1 GHZ Choir`; família/programa
+  mais próximo sem preset nomeado, sem forçar o timbre de uma
+  música nas outras) e gera `<nome>-presets.mid` além do MIDI
+  GM/exato. `--jogo`/`--zona` nomeiam jogo/fase. Regras de
+  registro/volume aprendidas no ouvido na Green Hill: arpejo
+  da intro usa o preset Marimba/Chime nomeado da fase (não
+  brass), metais synth acima da nota 76 descem uma oitava
+  (estava uma oitava acima), choir de voz synth sobe p/ a
+  oitava apresentada (estava uma oitava abaixo),
+  strings/choir ganham presença de velocity dentro do canal
+  (não se ouviam), brass recua um pouco. Testado com STH.sf2
+  (presets nomeados por fase), GenesiSF e um banco Sonic 2
+  (nomes de família GM) na Green Hill/Emerald Hill. Regressão:
+  Vidro e Sol 335 notas/132 BPM, Megville 1635 notas/158 BPM
+  inalterados.
+
 ## [0.11.0] - 2026-12-29
 
 ### Fixed

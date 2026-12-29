@@ -211,9 +211,14 @@ SoundFont, besides the GM/exact MIDI. Without a named preset
 for the zone, the closest family/program wins — one song's
 timbre is never forced onto another. Register/volume rules
 learned by ear apply: intro arpeggio chains use the zone's
-named Marimba/Chime preset, synth brass above pitch 76 drops
-an octave, synth-voice choir goes up to the presented octave,
-and strings/choir get velocity presence inside the channel.
+named Marimba/Chime preset, a descending PSG arpeggio (Green
+Hill PSG2 84-83-81-79 from tick 1920, after the ascending
+intro) stays on the named PSG square instead of the Marimba,
+a unison synth-voice harmony doubling beside the melody (the
+second choir) becomes the zone's named Strings, synth brass
+above pitch 76 drops an octave, synth-voice choir goes up to
+the presented octave, and strings/choir get velocity presence
+inside the channel.
 
 ```sh
 python3 md2midi.py song.s -o song.mid --instrumentos-exatos \
@@ -555,9 +560,13 @@ mapeado p/ esse SoundFont, além do MIDI GM/exato. Sem preset
 nomeado da fase, vence a família/programa mais próximo — o
 timbre de uma música nunca é forçado nas outras. Valem as
 regras de registro/volume aprendidas no ouvido: arpejo da
-intro usa o preset Marimba/Chime nomeado da fase, metais
-synth acima da nota 76 descem uma oitava, choir de voz synth
-sobe p/ a oitava apresentada, e strings/choir ganham
+intro usa o preset Marimba/Chime nomeado da fase, arpejo PSG
+decrescente (Green Hill PSG2 84-83-81-79 do tick 1920, depois
+do crescente inicial) fica no square PSG nomeado em vez da
+Marimba, dobra de harmonia de voz synth em uníssono junto da
+melodia (o segundo choir) vira as Strings nomeadas da fase,
+metais synth acima da nota 76 descem uma oitava, choir de voz
+synth sobe p/ a oitava apresentada, e strings/choir ganham
 presença de velocity dentro do canal.
 
 ```sh

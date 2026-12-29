@@ -6,6 +6,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [Português abaixo](#português).
 
+## [0.12.1] - 2026-12-29
+
+### Fixed
+
+- **Descending PSG arpeggio and second choir (Green Hill ear
+  verdict).** In `--soundfont` preset selection, a descending
+  PSG arpeggio now stays on the named PSG square preset
+  instead of the zone Marimba (Green Hill PSG2 84-83-81-79
+  from tick 1920, right after the ascending intro arpeggio,
+  which keeps the named Marimba), and a unison synth-voice
+  harmony doubling beside the melody — the second choir,
+  Green Hill FM4+FM5 voice 4 — becomes the zone's named
+  Strings at the presented octave with velocity presence.
+  Direction is measured from the notes (descents vs ascents)
+  and the doubling from identical tick+pitch sets across
+  harmony channels, so other songs only change where the
+  same pattern occurs.
+
+## [0.12.1] - 2026-12-29
+
+### Corrigido
+
+- **Arpejo PSG decrescente e segundo choir (veredito do
+  ouvido na Green Hill).** Na seleção de presets
+  `--soundfont`, arpejo PSG decrescente agora fica no square
+  PSG nomeado em vez da Marimba da fase (Green Hill PSG2
+  84-83-81-79 do tick 1920, logo depois do arpejo crescente
+  da intro, que mantém a Marimba nomeada), e dobra de
+  harmonia de voz synth em uníssono junto da melodia — o
+  segundo choir, Green Hill FM4+FM5 voz 4 — vira as Strings
+  nomeadas da fase na oitava apresentada, com presença de
+  velocity. A direção é medida das notas (descidas x
+  subidas) e a dobra de conjuntos idênticos de tick+altura
+  entre canais de harmonia, então outras músicas só mudam
+  onde o mesmo padrão ocorre.
+
 ## [0.12.0] - 2026-12-29
 
 ### Added

@@ -4456,6 +4456,13 @@ def converter(entrada, saida, titulo=None, bpm_forcado=None,
 # Correções de registro/volume aprendidas no ouvido dele:
 # - arpejo da intro (cadeia rápida desde o tick 0) com preset
 #   Marimba/Chime nomeado da fase usa esse preset, não brass;
+#   arpejo PSG decrescente (ex. Green Hill PSG2 84-83-81-79 a
+#   partir do tick 1920, depois do crescente inicial) fica no
+#   square PSG nomeado, não na Marimba — só o crescente usa
+#   Marimba/Chime;
+# - dobra de harmonia em uníssono com voz synth junto da
+#   melodia (ex. Green Hill FM4+FM5 voz 4, segundo choir)
+#   vira as Strings nomeadas da fase, na oitava apresentada;
 # - brass synth acima de 76 desce uma oitava (estava uma
 #   oitava acima do normal na Green Hill);
 # - voz synth de harmonia/contramelodia sobe uma oitava
@@ -4682,8 +4689,10 @@ def mapear_midi_presets(src, dst, auditoria, presets, jogo=None,
     Devolve as linhas de decisão p/ auditoria."""
     tokens = list(tokens or ())
     header, ppq, tracks = _parse_midi_generico(src)
-    # notas por (canal, programa) p/ detectar arpejo da intro
+    # notas por (canal, programa) p/ detectar arpejo da intro,
+    # direção do arpejo PSG e dobra de choir em uníssono
     notas_cp = {}
+    notas_pitch = {}
     for evs in tracks:
         prog_atual = {}
         for tick, data in sorted(evs, key=lambda e: e[0]):
@@ -4692,8 +4701,10 @@ def mapear_midi_presets(src, dst, auditoria, presets, jogo=None,
                 prog_atual[(st & 0x0F) + 1] = data[1]
             elif (st & 0xF0) == 0x90 and data[2] > 0:
                 canal = (st & 0x0F) + 1
-                notas_cp.setdefault(
-                    (canal, prog_atual.get(canal)), []).append(tick)
+                chave = (canal, prog_atual.get(canal))
+                notas_cp.setdefault(chave, []).append(tick)
+                notas_pitch.setdefault(chave, []).append(
+                    (tick, data[1]))
     arp = _preset_arpejo_nomeado(presets, jogo, tokens)
     intro_ate = {}
     if arp:
@@ -4711,6 +4722,29 @@ def mapear_midi_presets(src, dst, auditoria, presets, jogo=None,
             if fim - ticks[0] >= 2 * ppq and len(
                     [t for t in ticks if t <= fim]) >= 12:
                 intro_ate[(canal, prog)] = fim
+    # dobra de choir em uníssono: vozes de harmonia GM54 em
+    # canais diferentes tocando as mesmas notas (tick+altura)
+    # junto da melodia = segundo choir; vira Strings nomeadas
+    dobras_choir = set()
+    vozes_choir = []
+    for canal in auditoria['canais']:
+        if canal['funcao'] == 'melodia':
+            continue
+        for v in canal.get('vozes_usadas') or []:
+            if v['programa_gm'] == 54:
+                chave = (canal['canal_midi'], v['programa_sf2'])
+                notas = set(notas_pitch.get(chave, []))
+                if len(notas) >= 8:
+                    vozes_choir.append((chave, notas))
+    for i, (chave_a, notas_a) in enumerate(vozes_choir):
+        for chave_b, notas_b in vozes_choir[i + 1:]:
+            if chave_a[0] == chave_b[0]:
+                continue
+            comum = len(notas_a & notas_b)
+            if comum >= 8 and comum >= 0.8 * min(
+                    len(notas_a), len(notas_b)):
+                dobras_choir.add(chave_a)
+                dobras_choir.add(chave_b)
     mapa = {}
     linhas = []
     contagem = {}
@@ -4726,7 +4760,10 @@ def mapear_midi_presets(src, dst, auditoria, presets, jogo=None,
             preset, motivo = escolher_preset_sf2(
                 presets, jogo, tokens, v['programa_gm'],
                 canal['funcao'], canal['canal_origem'], ordem)
-            # arpejo PSG denso com preset nomeado da fase
+            # arpejo PSG denso: crescente usa Marimba/Chime
+            # nomeado da fase; decrescente fica no square PSG
+            # nomeado (Green Hill PSG2 84-83-81-79 do tick
+            # 1920, depois do crescente inicial da intro)
             ticks = notas_cp.get(
                 (canal['canal_midi'], v['programa_sf2']), [])
             if (arp and canal['canal_origem'].startswith('PSG')
@@ -4737,9 +4774,39 @@ def mapear_midi_presets(src, dst, auditoria, presets, jogo=None,
                 gap = gaps[len(gaps) // 2] if gaps else None
                 if canal['funcao'] == 'arpejo' or (
                         gap is not None and gap <= 0.75 * ppq):
-                    preset = arp
-                    motivo = ('arpejo PSG (gap mediano %s ticks) '
-                              '-> preset nomeado da fase' % gap)
+                    notas = sorted(notas_pitch.get(
+                        (canal['canal_midi'],
+                         v['programa_sf2']), []))
+                    sobe = sum(1 for a, b in zip(notas, notas[1:])
+                               if b[1] > a[1])
+                    desce = sum(1 for a, b in zip(notas, notas[1:])
+                                if b[1] < a[1])
+                    if desce > sobe:
+                        motivo = (
+                            'arpejo PSG decrescente (%d descidas '
+                            'x %d subidas, gap mediano %s ticks, '
+                            'desde tick %d) -> square PSG '
+                            'nomeado, nao Marimba'
+                            % (desce, sobe, gap,
+                               notas[0][0] if notas else 0))
+                    else:
+                        preset = arp
+                        motivo = ('arpejo PSG crescente (gap '
+                                  'mediano %s ticks) -> preset '
+                                  'nomeado da fase' % gap)
+            # segundo choir em uníssono junto da melodia vira
+            # as Strings nomeadas da fase (oitava apresentada
+            # mantida pelo semi=12 abaixo)
+            if (canal['canal_midi'],
+                    v['programa_sf2']) in dobras_choir:
+                preset_str, _motivo_str = escolher_preset_sf2(
+                    presets, jogo, tokens, 48, canal['funcao'],
+                    canal['canal_origem'], ordem)
+                if 'Strings' in preset_str['nome']:
+                    preset = preset_str
+                    motivo = ('dobra de choir em unissono junto '
+                              'da melodia (segundo choir) -> '
+                              'Strings nomeadas da fase')
             semi = 0
             if v['programa_gm'] == 54:
                 # melodia e fundo: choir na oitava apresentada

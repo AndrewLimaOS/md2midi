@@ -84,6 +84,45 @@ def _clamp(v, lo, hi):
     return max(lo, min(hi, int(round(v))))
 
 
+def _deslocamento_brass_synth(patch, programa_gm):
+    """Semitons a somar à nota escrita de uma voz Synth
+    Brass (GM 62/63) p/ ela soar na oitava apresentada.
+
+    As vozes de brass do SMPS são escritas graves porque o
+    carrier do patch multiplica a frequência: na Green Hill
+    as vozes de acorde (FM3/FM4/FM5) têm carriers MUL=4, a
+    nota escrita 47 (B2) soa 71 (B4) no chip — medido no
+    álbum oficial Sonic 1&2 (2011), Disc 1 Mega Drive e
+    Disc 2 Masa's Demo: acorde em 64/67/71, enquanto o
+    MIDI GM tocava 40/43/47, 24 semitons abaixo (feedback
+    do Athrio, 29/12/2026: "o Synth Brass do GM e da exata
+    não estão na oitava correta e no patch correto"). Um
+    instrumento GM soa na altura da nota, sem o MUL do
+    carrier, então a nota do MIDI (GM e exato) vai na
+    altura apresentada; no SF2 exato a raiz do sample
+    acompanha o deslocamento e o som não muda.
+
+    Só brass synth e só quando o carrier audível dominante
+    é potência de 2 maior que 1 (MUL 2/4/8 = +12/+24/+36);
+    MUL 3/5/6/7 é timbre harmônico, fundamental continua
+    sendo a nota escrita. As outras famílias ficam como
+    estão (melodia/baixo/ensemble/square validados pelo
+    ouvido do Athrio na v0.10.0)."""
+    if programa_gm not in (62, 63) or not patch:
+        return 0
+    alg, _fb, ops = patch
+    carriers = [ops[i] for i in CARRIERS.get(alg, (3,))]
+    tl_min = min(op[2] for op in carriers)
+    audiveis = [op for op in carriers if op[2] <= tl_min + 16]
+    muls = [op[1] for op in audiveis if op[1] > 1]
+    if not muls:
+        return 0
+    mul = min(muls)
+    if mul & (mul - 1):
+        return 0
+    return 12 * (mul.bit_length() - 1)
+
+
 # Tabelas espelhadas do MID2MD (mesma fonte de verdade
 # instrumental): patches FM por familia e nomes GM.
 PATCHES_MID2MD = {'lead': (4, 5, [(1, 1, 12, 31, 9, 2, 1, 6), (1, 1, 0, 31, 8, 2, 1, 6), (2, 2, 18, 31, 10, 2, 1, 6), (1, 1, 4, 31, 9, 2, 1, 6)]), 'lead_soft': (4, 2, [(1, 1, 22, 28, 12, 5, 3, 8), (1, 1, 8, 28, 11, 5, 3, 8), (2, 2, 28, 28, 12, 5, 3, 8), (1, 1, 12, 28, 11, 5, 3, 8)]), 'pad': (6, 2, [(1, 1, 25, 13, 6, 0, 0, 7), (1, 1, 23, 13, 6, 0, 0, 7), (5, 2, 30, 12, 6, 0, 0, 7), (5, 3, 30, 12, 6, 0, 0, 7)]), 'cordas': (5, 1, [(1, 1, 22, 17, 6, 0, 0, 7), (1, 1, 20, 17, 6, 0, 0, 7), (5, 2, 27, 15, 6, 0, 0, 7), (5, 1, 23, 15, 6, 0, 0, 7)]), 'dist': (0, 6, [(1, 1, 18, 31, 7, 1, 0, 6), (1, 1, 22, 31, 7, 1, 0, 6), (1, 1, 24, 31, 8, 1, 0, 6), (1, 1, 18, 31, 6, 1, 0, 6)]), 'muted': (4, 2, [(1, 1, 20, 31, 16, 10, 5, 8), (1, 1, 20, 31, 15, 9, 5, 8), (3, 3, 29, 31, 16, 10, 5, 8), (1, 1, 26, 31, 15, 9, 5, 8)]), 'baixo': (4, 4, [(1, 1, 14, 31, 9, 1, 0, 6), (1, 1, 8, 31, 8, 1, 0, 6), (0, 0, 16, 31, 10, 1, 0, 6), (1, 1, 13, 31, 9, 1, 0, 6)]), 'baixo_synth': (4, 3, [(1, 1, 18, 31, 10, 1, 0, 6), (1, 1, 12, 31, 9, 1, 0, 6), (0, 0, 10, 31, 11, 1, 0, 6), (1, 1, 18, 31, 10, 1, 0, 6)]), 'harpa': (4, 1, [(1, 1, 20, 31, 13, 8, 4, 8), (1, 1, 13, 31, 12, 7, 4, 8), (2, 2, 27, 31, 13, 8, 4, 8), (1, 1, 19, 31, 12, 7, 4, 8)]), 'piano': (4, 3, [(1, 1, 14, 31, 14, 6, 5, 7), (1, 1, 4, 31, 12, 5, 4, 7), (2, 2, 22, 31, 16, 8, 5, 7), (1, 1, 8, 31, 13, 6, 4, 7)]), 'epiano': (5, 2, [(1, 1, 20, 31, 12, 6, 4, 7), (1, 1, 8, 31, 10, 5, 3, 7), (5, 2, 28, 31, 14, 8, 5, 7), (5, 1, 14, 31, 11, 6, 4, 7)]), 'orgao': (7, 0, [(1, 1, 18, 31, 4, 0, 0, 6), (1, 2, 24, 31, 4, 0, 0, 6), (1, 3, 30, 31, 4, 0, 0, 6), (1, 4, 36, 31, 4, 0, 0, 6)]), 'guitarra_limpa': (4, 2, [(1, 1, 16, 31, 13, 7, 4, 7), (1, 1, 6, 31, 11, 6, 4, 7), (2, 2, 26, 31, 15, 9, 5, 7), (1, 1, 12, 31, 12, 7, 4, 7)]), 'brass': (4, 3, [(1, 1, 16, 24, 8, 2, 1, 6), (1, 1, 6, 24, 7, 2, 1, 6), (2, 2, 24, 22, 9, 2, 1, 6), (1, 1, 10, 24, 8, 2, 1, 6)]), 'reed': (4, 3, [(1, 1, 18, 26, 8, 3, 1, 6), (1, 1, 6, 26, 7, 3, 1, 6), (3, 3, 30, 24, 10, 4, 2, 6), (1, 1, 10, 26, 8, 3, 1, 6)]), 'flauta': (4, 1, [(1, 1, 30, 24, 8, 4, 2, 7), (1, 1, 8, 24, 7, 4, 2, 7), (2, 2, 38, 24, 10, 5, 3, 7), (1, 1, 12, 24, 8, 4, 2, 7)]), 'sino': (4, 2, [(1, 3, 18, 31, 10, 7, 5, 8), (1, 1, 6, 31, 9, 6, 4, 8), (1, 5, 30, 31, 12, 9, 6, 8), (1, 1, 12, 31, 10, 7, 5, 8)]), 'coro': (6, 1, [(1, 1, 26, 14, 6, 1, 0, 7), (1, 1, 24, 14, 6, 1, 0, 7), (5, 2, 32, 12, 6, 1, 0, 7), (5, 3, 34, 12, 6, 1, 0, 7)]), 'cravo': (4, 2, [(1, 1, 16, 31, 18, 12, 6, 8), (1, 1, 6, 31, 16, 10, 5, 8), (2, 2, 24, 31, 18, 12, 6, 8), (1, 1, 10, 31, 16, 10, 5, 8)]), 'clav': (4, 3, [(1, 1, 18, 31, 20, 14, 7, 9), (1, 1, 4, 31, 18, 12, 6, 9), (3, 3, 28, 31, 20, 14, 7, 9), (1, 1, 12, 31, 18, 12, 6, 9)]), 'celesta': (4, 1, [(1, 2, 24, 31, 10, 7, 5, 8), (1, 1, 10, 31, 9, 6, 4, 8), (1, 4, 34, 31, 12, 9, 6, 8), (1, 1, 16, 31, 10, 7, 5, 8)]), 'marimba': (4, 2, [(1, 1, 20, 31, 16, 11, 7, 8), (1, 1, 8, 31, 14, 9, 6, 8), (1, 4, 32, 31, 16, 11, 7, 8), (1, 1, 14, 31, 14, 9, 6, 8)]), 'orgao_hammond': (7, 0, [(1, 1, 16, 31, 6, 0, 0, 6), (1, 2, 22, 31, 6, 0, 0, 6), (1, 3, 28, 31, 6, 0, 0, 6), (1, 4, 34, 31, 6, 0, 0, 6)]), 'orgao_igreja': (7, 0, [(1, 1, 18, 22, 4, 0, 0, 5), (1, 2, 24, 22, 4, 0, 0, 5), (1, 1, 20, 22, 4, 0, 0, 5), (1, 3, 32, 22, 4, 0, 0, 5)]), 'acordeao': (5, 2, [(1, 1, 20, 20, 6, 1, 0, 6), (1, 1, 18, 20, 6, 1, 0, 6), (5, 2, 26, 20, 6, 1, 0, 6), (5, 2, 28, 20, 6, 1, 0, 6)]), 'violao': (4, 2, [(1, 1, 18, 31, 14, 8, 5, 7), (1, 1, 8, 31, 12, 7, 4, 7), (2, 2, 28, 31, 15, 9, 5, 7), (1, 1, 14, 31, 13, 7, 4, 7)]), 'baixo_acustico': (4, 3, [(1, 1, 16, 31, 11, 4, 2, 6), (1, 1, 8, 31, 10, 3, 1, 6), (0, 0, 20, 31, 12, 4, 2, 6), (1, 1, 15, 31, 11, 4, 2, 6)]), 'baixo_eletrico': (4, 4, [(1, 1, 13, 31, 9, 1, 0, 6), (1, 1, 7, 31, 8, 1, 0, 6), (0, 0, 15, 31, 10, 1, 0, 6), (1, 1, 12, 31, 9, 1, 0, 6)]), 'cordas_solo': (4, 2, [(1, 1, 20, 24, 7, 2, 1, 6), (1, 1, 8, 24, 6, 2, 1, 6), (2, 2, 30, 24, 8, 2, 1, 6), (1, 1, 13, 24, 7, 2, 1, 6)]), 'cordas_ensemble': (5, 1, [(1, 1, 24, 15, 6, 0, 0, 7), (1, 1, 22, 15, 6, 0, 0, 7), (5, 2, 29, 13, 6, 0, 0, 7), (5, 1, 25, 13, 6, 0, 0, 7)]), 'pizzicato': (4, 2, [(1, 1, 18, 31, 18, 12, 7, 8), (1, 1, 8, 31, 16, 10, 6, 8), (2, 2, 28, 31, 18, 12, 7, 8), (1, 1, 14, 31, 16, 10, 6, 8)]), 'trompete': (4, 4, [(1, 1, 14, 26, 9, 2, 1, 6), (1, 1, 4, 26, 8, 2, 1, 6), (2, 2, 22, 24, 10, 2, 1, 6), (1, 1, 9, 26, 9, 2, 1, 6)]), 'trombone': (4, 3, [(1, 1, 16, 22, 8, 2, 1, 6), (1, 1, 6, 22, 7, 2, 1, 6), (2, 2, 26, 20, 9, 2, 1, 6), (1, 1, 11, 22, 8, 2, 1, 6)]), 'sax': (4, 3, [(1, 1, 17, 26, 8, 3, 1, 6), (1, 1, 5, 26, 7, 3, 1, 6), (3, 3, 29, 24, 10, 4, 2, 6), (1, 1, 10, 26, 8, 3, 1, 6)]), 'clarinete': (4, 1, [(1, 1, 24, 26, 8, 3, 1, 6), (1, 1, 8, 26, 7, 3, 1, 6), (1, 3, 36, 24, 10, 4, 2, 6), (1, 1, 13, 26, 8, 3, 1, 6)]), 'percussivo': (4, 3, [(1, 2, 20, 31, 18, 13, 8, 9), (1, 1, 8, 31, 16, 11, 7, 9), (1, 5, 30, 31, 18, 13, 8, 9), (1, 1, 15, 31, 16, 11, 7, 9)]), 'etnico': (4, 2, [(1, 1, 20, 28, 10, 6, 4, 7), (1, 1, 9, 28, 9, 5, 3, 7), (2, 2, 30, 28, 11, 7, 4, 7), (1, 1, 15, 28, 10, 6, 4, 7)]), 'kick_fm': (4, 2, [(1, 1, 10, 31, 22, 15, 15, 12), (1, 1, 0, 31, 20, 14, 15, 12), (1, 2, 26, 31, 24, 15, 15, 12), (1, 1, 6, 31, 20, 14, 15, 12)]), 'fx_synth': (6, 3, [(1, 1, 24, 16, 8, 3, 2, 7), (1, 1, 22, 16, 8, 3, 2, 7), (5, 3, 30, 16, 8, 3, 2, 7), (5, 2, 32, 16, 8, 3, 2, 7)])}
@@ -3557,7 +3596,8 @@ class BancoExato:
         return preset['banco'], preset['programa']
 
     def registrar_fm(self, patch, programa_gm, nome,
-                     pitch_min=None, pitch_max=None):
+                     pitch_min=None, pitch_max=None,
+                     deslocamento=0):
         # chave = patch + programa GM: o mesmo patch em função
         # diferente (metais na melodia, piano elétrico na
         # harmonia) é preset separado em cada programa GM, p/
@@ -3580,7 +3620,8 @@ class BancoExato:
                             0, 10 - len(o)) for o in patch[2])),
                  patch_render=_patch_chave(patch),
                  programa_gm=programa_gm, nome=nome,
-                 pitch_min=pitch_min, pitch_max=pitch_max)
+                 pitch_min=pitch_min, pitch_max=pitch_max,
+                 deslocamento=deslocamento)
         banco_prog = self._novo_preset(p)
         self._por_chave[chave] = p
         return banco_prog
@@ -3638,9 +3679,14 @@ class BancoExato:
         zonas = []
         for idx, root in enumerate(raizes):
             if preset['tipo'] == 'fm':
+                # nota do MIDI vai na altura apresentada
+                # (brass synth deslocado pelo MUL do carrier);
+                # o sample renderiza na altura escrita do
+                # chip e a raiz declarada acompanha o
+                # deslocamento, então o som não muda
                 amostras, li, lf, env_sf2 = _render_fm(
                     preset.get('patch_render', preset['patch']),
-                    root)
+                    root - preset.get('deslocamento', 0))
                 ganho = 1.0
             else:
                 amostras, li, lf = _render_quadrada(root)
@@ -4123,6 +4169,60 @@ def converter(entrada, saida, titulo=None, bpm_forcado=None,
         # PSG quadrada reserva o programa 80 (lead square)
         # antes das vozes FM, p/ não cair no alternativo
         banco_exato.registrar_psg()
+    if exatos:
+        # Pré-registro dos presets exatos por uso: a voz mais
+        # tocada de cada programa GM fica com o programa
+        # exato (o Synth Brass principal no 62, não no
+        # alternativo 61/63 só porque outra voz registrou
+        # antes — feedback do Athrio, 29/12/2026); variantes
+        # menos usadas caem no alternativo da família.
+        contagem = {}
+        for c in canais:
+            if c.get('bateria') or c['tipo'] != 'fm':
+                continue
+            for n in c['notas']:
+                patch = n.get('patch')
+                voz = n.get('voz')
+                if patch is None and voz is not None \
+                        and c.get('vozes') \
+                        and 0 <= voz < len(c['vozes']):
+                    patch = c['vozes'][voz]
+                if not patch:
+                    continue
+                prog, _motivo = programa_gm_da_voz(
+                    patch, c, n.get('ins_nome', ''))
+                desloc = _deslocamento_brass_synth(patch, prog)
+                chave = (_patch_chave(patch), prog)
+                rank = {'melodia': 0, 'contramelodia': 1,
+                        'harmonia': 2, 'ritmica': 3,
+                        'arpejo': 4}.get(c.get('funcao'), 5)
+                item = contagem.setdefault(chave, dict(
+                    patch=patch, prog=prog, desloc=desloc,
+                    notas=0, rank=rank,
+                    lo=n['pitch'] + desloc,
+                    hi=n['pitch'] + desloc,
+                    nome='%s v%s GM%d' % (
+                        c['curto'],
+                        ('%02X' % voz) if voz is not None
+                        else 'FM', prog)))
+                item['notas'] += 1
+                item['rank'] = min(item['rank'], rank)
+                item['lo'] = min(item['lo'],
+                                 n['pitch'] + desloc)
+                item['hi'] = max(item['hi'],
+                                 n['pitch'] + desloc)
+        # função manda (melodia fica com o programa exato,
+        # pad de harmonia cai no alternativo), exceto brass
+        # synth, onde todas as vozes são o mesmo instrumento
+        # apresentado e quem manda é o uso
+        for item in sorted(
+                contagem.values(),
+                key=lambda i: (0 if i['prog'] in (62, 63)
+                               else i['rank'], -i['notas'])):
+            banco_exato.registrar_fm(
+                item['patch'], item['prog'], item['nome'],
+                pitch_min=item['lo'], pitch_max=item['hi'],
+                deslocamento=item['desloc'])
     # instrumento por voz: programa GM certo de cada voz usada
     # (troca de programa quando a voz muda) e, no modo exato,
     # preset SF2 banco 0 programa único por voz, patch original
@@ -4204,7 +4304,7 @@ def converter(entrada, saida, titulo=None, bpm_forcado=None,
                         banco_exato.registrar_psg(
                             pitch_min=faixa[0], pitch_max=faixa[1])
                         if exatos else (0, 80))
-                    vistos[chave] = (banco, prog)
+                    vistos[chave] = (banco, prog, 0)
                     c['vozes_usadas'].append(dict(
                         voz='PSG', banco=banco, programa_sf2=prog,
                         programa_gm=80,
@@ -4220,24 +4320,39 @@ def converter(entrada, saida, titulo=None, bpm_forcado=None,
                         ('%02X' % voz) if voz is not None
                         else 'FM', prog)
                     prog_gm = prog
+                    desloc = _deslocamento_brass_synth(
+                        patch, prog_gm)
                     faixa = faixa_voz.get(voz, [48, 72])
                     banco, prog = (banco_exato.registrar_fm(
                         patch, prog_gm, nome_voz,
-                        pitch_min=faixa[0], pitch_max=faixa[1])
+                        pitch_min=faixa[0] + desloc,
+                        pitch_max=faixa[1] + desloc,
+                        deslocamento=desloc)
                         if exatos else (0, prog_gm))
-                    vistos[chave] = (banco, prog)
+                    vistos[chave] = (banco, prog, desloc)
+                    if desloc:
+                        motivo += (
+                            '; nota +%d semitons p/ oitava '
+                            'apresentada (carrier MUL do '
+                            'patch)' % desloc)
                     c['vozes_usadas'].append(dict(
                         voz=voz, banco=banco, programa_sf2=prog,
                         programa_gm=prog_gm,
                         instrumento=NOMES_GM[prog_gm],
+                        deslocamento_semitons=desloc,
                         motivo=motivo,
                         patch=dict(algoritmo=patch[0],
                                    feedback=patch[1])))
             else:
                 chave = ('sem-patch',)
                 if chave not in vistos:
-                    vistos[chave] = (0, c.get('programa', 80))
-            banco, prog = vistos[chave]
+                    vistos[chave] = (0, c.get('programa', 80), 0)
+            banco, prog, desloc = vistos[chave]
+            if desloc:
+                # altura apresentada (ver
+                # _deslocamento_brass_synth); clamp só p/
+                # não sair do MIDI em nota extrema
+                n['pitch'] = _clamp(n['pitch'] + desloc, 0, 127)
             prog_gm_nota = next(
                 (v['programa_gm'] for v in c['vozes_usadas']
                  if v.get('programa_sf2') == prog

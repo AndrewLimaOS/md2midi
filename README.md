@@ -177,6 +177,21 @@ fluidsynth song-exatos.sf2 song.mid   # original FM patches
   Masa's Demo discs): bass present (+8 dB), melody +3 dB,
   harmony/ensemble background +3 dB, PSG square lead lower
   (-10 dB, below the melody).
+- **Synth brass notes are written at the presented pitch.**
+  SMPS brass voices are written low because the patch carrier
+  multiplies the frequency (Green Hill chord voices have
+  carrier MUL=4: written B2 sounds B4 on the chip, measured
+  on the 2011 album, both discs: chord at 64/67/71 while the
+  GM MIDI played 40/43/47). A GM instrument sounds at the
+  note pitch with no carrier multiplier, so synth-brass
+  notes (GM 62/63, carrier MUL a power of two above 1) are
+  transposed up by the carrier octave (+12/+24/+36) in both
+  the GM and the exact MIDI; in the exact SF2 the sample
+  root follows the transposition, so the sound is unchanged.
+  Exact presets are also registered by use/function, so the
+  main synth brass keeps program 62 instead of falling to
+  the 61/63 alternative just because another voice registered
+  first.
 - `.opm` files carry the raw patch per voice for Furnace/OPM
   editors; `indice.json` maps SF2 program + GM program to patch parameters.
 
@@ -440,6 +455,20 @@ fluidsynth musica-exatos.sf2 musica.mid   # patches FM originais
   Masa's Demo): baixo presente (+8 dB), melodia +3 dB,
   fundo de harmonia/ensemble +3 dB, lead square PSG mais
   baixo (-10 dB, abaixo da melodia).
+- **Notas de metais synth vão na altura apresentada.** As
+  vozes de brass do SMPS são escritas graves porque o
+  carrier do patch multiplica a frequência (vozes de acorde
+  da Green Hill têm carrier MUL=4: B2 escrito soa B4 no
+  chip, medido no álbum de 2011 nos dois discos: acorde em
+  64/67/71 enquanto o MIDI GM tocava 40/43/47). Instrumento
+  GM soa na altura da nota, sem o MUL do carrier, então as
+  notas de metais synth (GM 62/63, MUL do carrier potência
+  de 2 acima de 1) sobem a oitava do carrier (+12/+24/+36)
+  no MIDI GM e no exato; no SF2 exato a raiz do sample
+  acompanha o deslocamento e o som não muda. Os presets
+  exatos também são registrados por uso/função, então o
+  metais synth principal fica no programa 62 em vez de cair
+  no alternativo 61/63 só porque outra voz registrou antes.
 - Os `.opm` carregam o patch cru por voz para editores
   Furnace/OPM; o `indice.json` mapeia programa SF2 + programa GM aos
   parâmetros do patch.

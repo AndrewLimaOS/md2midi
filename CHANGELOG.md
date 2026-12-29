@@ -6,6 +6,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [Português abaixo](#português).
 
+## [0.11.0] - 2026-12-29
+
+### Fixed
+
+- **Synth brass octave and patch.** SMPS brass voices are
+  written low because the patch carrier multiplies the
+  frequency (Green Hill chord voices: carrier MUL=4, written
+  40/43/47 sounding 64/67/71 on the chip — measured on the
+  official Sonic 1&2 Soundtrack album, Disc 1 Mega Drive and
+  Disc 2 Masa's Demo). The GM MIDI played the written pitch,
+  24 semitones below the presentation, and in the exact MIDI
+  the main brass fell to the 61/63 alternative program
+  because another voice registered first. Synth-brass notes
+  (GM 62/63, carrier MUL a power of two above 1) are now
+  transposed up by the carrier octave in both MIDIs (exact
+  SF2 sample roots follow, sound unchanged), and exact
+  presets register by use/function so the main synth brass
+  keeps program 62. Melody, bass, ensemble and square lead
+  balance from v0.10.0 unchanged.
+
+## [0.11.0] - 2026-12-29
+
+### Corrigido
+
+- **Oitava e patch do Synth Brass.** As vozes de brass do
+  SMPS são escritas graves porque o carrier do patch
+  multiplica a frequência (vozes de acorde da Green Hill:
+  carrier MUL=4, escrito 40/43/47 soando 64/67/71 no chip —
+  medido no álbum oficial Sonic 1&2 Soundtrack, Disc 1 Mega
+  Drive e Disc 2 Masa's Demo). O MIDI GM tocava a altura
+  escrita, 24 semitons abaixo da apresentação, e no MIDI
+  exato o brass principal caía no programa alternativo
+  61/63 porque outra voz registrava antes. Notas de metais
+  synth (GM 62/63, MUL do carrier potência de 2 acima de 1)
+  agora sobem a oitava do carrier nos dois MIDIs (raízes do
+  SF2 exato acompanham, som inalterado), e os presets exatos
+  registram por uso/função, então o metais synth principal
+  fica no programa 62. Balanço de melodia, baixo, ensemble
+  e lead square da v0.10.0 inalterado.
+
 ## [0.10.0] - 2026-12-29
 
 ### Changed

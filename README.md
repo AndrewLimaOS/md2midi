@@ -218,11 +218,12 @@ descending run after the peak (FM1 88-84 repeating from tick
 PSG square instead of the Marimba. A unison synth-voice
 harmony doubling beside the melody (the second choir, Green
 Hill FM4+FM5 from tick 31230, 0:26) becomes the zone's named
-Strings at the written octave, without the choir's +12 (with
-it the strings sounded like a second high choir), synth brass
+Strings one octave above the written octave, synth brass
 above pitch 76 drops an octave, synth-voice choir goes up to
 the presented octave, and strings/choir get velocity presence
-inside the channel.
+inside the channel. Note-offs always use the transposed pitch
+of their note-on, so a note crossing the intro-arpeggio
+boundary (Green Hill FM1 pitch 88 at tick 5040) never sticks.
 
 ```sh
 python3 md2midi.py song.s -o song.mid --instrumentos-exatos \
@@ -571,11 +572,13 @@ repetindo do tick 2040, e PSG2 84-83-81-79 do tick 1920)
 fica no square PSG nomeado em vez da Marimba. Dobra de
 harmonia de voz synth em uníssono junto da melodia (o
 segundo choir, Green Hill FM4+FM5 do tick 31230, 0:26) vira
-as Strings nomeadas da fase na oitava escrita, sem o +12 do
-choir (com ele as strings soavam um segundo choir agudo),
+as Strings nomeadas da fase uma oitava acima da escrita,
 metais synth acima da nota 76 descem uma oitava, choir de voz
 synth sobe p/ a oitava apresentada, e strings/choir ganham
-presença de velocity dentro do canal.
+presença de velocity dentro do canal. Note-off usa sempre a
+altura transposta do note-on, então nota que cruza a fronteira
+do arpejo da intro (Green Hill FM1 nota 88 no tick 5040)
+nunca fica presa.
 
 ```sh
 python3 md2midi.py musica.s -o musica.mid --instrumentos-exatos \

@@ -6,6 +6,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [Português abaixo](#português).
 
+## [0.12.3] - 2026-12-29
+
+### Fixed
+
+- **Stuck note in the descending intro arpeggio and Strings
+  octave (Green Hill ear verdict).** In `--soundfont` preset
+  selection, note-offs now use the transposed pitch of their
+  note-on (stack per channel+pitch): the Green Hill FM1 pitch
+  88 at tick 5040, inside the descending square-PSG arpeggio,
+  used to switch off transposed to 76 at tick 5160 and stuck
+  for the whole excerpt. The second choir beside the melody
+  (FM4+FM5 from tick 31230, 0:26) still becomes the zone's
+  named Strings, now one octave above the written octave
+  (67-74 -> 79-86) and nothing else changed.
+
+## [0.12.3] - 2026-12-29
+
+### Corrigido
+
+- **Nota presa no arpejo decrescente da intro e oitava das
+  Strings (veredito do ouvido na Green Hill).** Na seleção de
+  presets `--soundfont`, note-off agora usa a altura
+  transposta do note-on (pilha por canal+altura): a nota 88
+  do FM1 da Green Hill no tick 5040, dentro do arpejo
+  decrescente square PSG, desligava transposta p/ 76 no tick
+  5160 e ficava presa o trecho inteiro. O segundo choir junto
+  da melodia (FM4+FM5 do tick 31230, 0:26) continua virando
+  as Strings nomeadas da fase, agora uma oitava acima da
+  escrita (67-74 -> 79-86) e nada mais mudou nelas.
+
 ## [0.12.2] - 2026-12-29
 
 ### Fixed

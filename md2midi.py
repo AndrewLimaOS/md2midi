@@ -4464,8 +4464,12 @@ def converter(entrada, saida, titulo=None, bpm_forcado=None,
 # - dobra de harmonia em uníssono com voz synth junto da
 #   melodia (ex. Green Hill FM4+FM5 voz 4 do tick 31230,
 #   0:26, segundo choir) vira as Strings nomeadas da fase
-#   na oitava escrita, sem o +12 do choir — com +12 as
-#   strings soavam um segundo choir agudo junto da melodia;
+#   uma oitava acima da escrita (veredito do Athrio: "só
+#   uma oitava acima, só isso");
+# - note-off usa a altura transposta do note-on (pilha por
+#   canal+altura): nota que cruza a fronteira do arpejo da
+#   intro (Green Hill FM1 88 no tick 5040, off no 5160)
+#   desligava transposta e ficava presa o trecho inteiro;
 # - brass synth acima de 76 desce uma oitava (estava uma
 #   oitava acima do normal na Green Hill);
 # - voz synth de harmonia/contramelodia sobe uma oitava
@@ -4830,9 +4834,8 @@ def mapear_midi_presets(src, dst, auditoria, presets, jogo=None,
                                   'mediano %s ticks) -> preset '
                                   'nomeado da fase' % gap)
             # segundo choir em uníssono junto da melodia vira
-            # as Strings nomeadas da fase na oitava escrita:
-            # sem o +12 do choir abaixo, senão as strings
-            # soam um segundo choir agudo (Green Hill 0:26)
+            # as Strings nomeadas da fase uma oitava acima da
+            # escrita (Green Hill 0:26; veredito do Athrio)
             dobra_strings = False
             if (canal['canal_midi'],
                     v['programa_sf2']) in dobras_choir:
@@ -4844,10 +4847,13 @@ def mapear_midi_presets(src, dst, auditoria, presets, jogo=None,
                     dobra_strings = True
                     motivo = ('dobra de choir em unissono junto '
                               'da melodia (segundo choir) -> '
-                              'Strings nomeadas da fase na '
-                              'oitava escrita, sem +12 do choir')
+                              'Strings nomeadas da fase uma '
+                              'oitava acima da escrita')
             semi = 0
-            if v['programa_gm'] == 54 and not dobra_strings:
+            if dobra_strings:
+                semi = 12
+                motivo += '; +12 semitons (strings uma oitava acima)'
+            elif v['programa_gm'] == 54:
                 # melodia e fundo: choir na oitava apresentada
                 # (carrier MUL=2 do patch; sem isto o choir
                 # soava uma oitava abaixo do normal)
@@ -4905,6 +4911,9 @@ def mapear_midi_presets(src, dst, auditoria, presets, jogo=None,
         novos = []
         prog_atual = {}
         preset_atual = {}
+        # altura transposta de cada note-on, p/ o note-off
+        # desligar a mesma nota (fronteira de intro/programa)
+        pilha_notas = {}
         for tick, data in sorted(evs, key=lambda e: e[0]):
             st = data[0]
             canal = (st & 0x0F) + 1
@@ -4952,20 +4961,30 @@ def mapear_midi_presets(src, dst, auditoria, presets, jogo=None,
                                 [0xC0 | (canal - 1),
                                  alvo_intro['programa']])])
                             preset_atual[canal] = alvo_intro
-                    semi = item['semi']
-                    # brass synth alto desce uma oitava (fora
-                    # do arpejo da intro, que soa na altura
-                    # escrita no Marimba/square)
-                    if (item['gm'] in (61, 62, 63)
-                            and pitch >= 77
-                            and preset_atual.get(canal) != arp
-                            and not (square_intro is not None
-                                     and preset_atual.get(canal)
-                                     == square_intro
-                                     and fim_intro is not None
-                                     and tick <= fim_intro)):
-                        semi -= 12
-                    pitch = max(0, min(127, pitch + semi))
+                    eh_on = (st & 0xF0) == 0x90 and vel > 0
+                    pilha = pilha_notas.setdefault(
+                        (canal, pitch), [])
+                    if not eh_on and pilha:
+                        # note-off: mesma altura do note-on,
+                        # mesmo cruzando fronteira de intro
+                        pitch = pilha.pop(0)
+                    else:
+                        semi = item['semi']
+                        # brass synth alto desce uma oitava
+                        # (fora do arpejo da intro, que soa
+                        # na altura escrita no Marimba/square)
+                        if (item['gm'] in (61, 62, 63)
+                                and pitch >= 77
+                                and preset_atual.get(canal) != arp
+                                and not (square_intro is not None
+                                         and preset_atual.get(
+                                             canal) == square_intro
+                                         and fim_intro is not None
+                                         and tick <= fim_intro)):
+                            semi -= 12
+                        pitch = max(0, min(127, pitch + semi))
+                        if eh_on:
+                            pilha.append(pitch)
                     if (st & 0xF0) == 0x90 and vel > 0:
                         ganho = item['ganho_vel']
                         if preset_atual.get(canal) == arp:
@@ -4980,6 +4999,11 @@ def mapear_midi_presets(src, dst, auditoria, presets, jogo=None,
                             ganho = 3.0
                         vel = max(1, min(127, round(vel * ganho)))
                     data = bytes([st, pitch, vel])
+                elif (st & 0xF0) == 0x80 or (
+                        (st & 0xF0) == 0x90 and data[2] == 0):
+                    pilha = pilha_notas.get((canal, data[1]))
+                    if pilha:
+                        data = bytes([st, pilha.pop(0), data[2]])
             novos.append([tick, data])
         evs[:] = novos
     _escrever_midi_generico(dst, header, tracks)

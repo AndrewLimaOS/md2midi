@@ -31,7 +31,7 @@ function and given the closest General MIDI instrument:
   counted, never faked).
 
 Author: **Andrew Lima** · License: MIT · Changelog:
-[CHANGELOG.md](CHANGELOG.md) (current: v0.4.0)
+[CHANGELOG.md](CHANGELOG.md) (current: v0.6.0)
 
 > **AI assistance notice**: MD2MIDI is a project by Andrew Lima,
 > developed with AI assistance (Muse). The ideas, rules,
@@ -126,20 +126,34 @@ fluidsynth song-exatos.sf2 song.mid   # original FM patches
 
 - Every unique FM voice becomes an SF2 preset rendered from the
   **original YM2612 patch** (algorithm, multipliers, detune, TL,
-  AR/D1R/D2R/SL/RR envelope, feedback; multisampled per octave,
-  looped when the patch sustains). PSG square/noise and drums go
-  in too (original DAC samples when extractable from the source,
-  synthesized and declared otherwise).
+  AR/D1R/D2R/SL/RR envelope with the chip's effective-rate table
+  and rate scaling, feedback averaged over the last two samples;
+  multisample roots centered on the used range, never more than
+  6 semitones from a note; loop only when the audible carrier
+  level truly sustains, with the D2R decay continuing as an SF2
+  envelope over the loop). PSG square/noise and drums go in too
+  (original DAC samples when extractable from the source,
+  synthesized and declared otherwise; drums on SF2 bank 128).
+- **Volume is encoded once, in velocity, as true attenuation in
+  dB** (SMPS volume = carrier TL offset, 0.75 dB/step; PSG
+  2 dB/step; SF2/GM square-law velocity curve, CC7 fixed at
+  127), calibrated stem by stem against VGM reference renders.
+  The GM MIDI compresses that attenuation range so the balance
+  survives a plain GM font.
 - The SF2 presets are **sequential in bank 0 (program 0, 1, 2,
   ...)**, one per voice, and the exact MIDI selects them with a
   program change whenever the voice changes — the scheme every
   player/DAW selects when loading an SF2. A separate **`-gm.mid`**
   carries the correct GM program per voice for plain GM synths
   without the SF2.
-- GM program per voice is decided by channel function + patch
-  signature, with a table of known SMPS voices validated channel
-  by channel against VGM reference (e.g. Green Hill/Emerald Hill
-  trumpet, synth bass, electric piano, strings, brass).
+- GM program per voice is a deterministic function of
+  (patch, channel function) — same patch + same function always
+  gets the same GM program, and function rules keep melody from
+  becoming bass/pizzicato/accordion — with a table of known SMPS
+  voices validated channel by channel against VGM reference
+  (Green Hill, Emerald Hill, Chemical Plant, Aquatic Ruin and
+  Hidden Palace trumpet, synth bass, electric piano, strings,
+  brass, organ).
 - `.opm` files carry the raw patch per voice for Furnace/OPM
   editors; `indice.json` maps SF2 program + GM program to patch parameters.
 
@@ -255,7 +269,7 @@ musical e recebe o instrumento General MIDI mais próximo:
   nunca fingidos).
 
 Autor: **Andrew Lima** · Licença: MIT · Changelog:
-[CHANGELOG.md](CHANGELOG.md) (atual: v0.4.0)
+[CHANGELOG.md](CHANGELOG.md) (atual: v0.6.0)
 
 > **Aviso de auxílio de IA**: o MD2MIDI é um projeto de Andrew
 > Lima, desenvolvido com auxílio de IA (Muse). As ideias, regras,
@@ -349,21 +363,36 @@ fluidsynth musica-exatos.sf2 musica.mid   # patches FM originais
 
 - Cada voz FM única vira um preset SF2 renderizado do **patch
   YM2612 original** (algoritmo, multiplicadores, detune, TL,
-  envelope AR/D1R/D2R/SL/RR, feedback; multisample por oitava,
-  loop quando o patch sustenta). PSG quadrada/noise e bateria
-  entram também (samples DAC originais quando extraíveis da
-  fonte; sintetizados e declarados quando não).
+  envelope AR/D1R/D2R/SL/RR com a tabela de taxas efetivas do
+  chip e rate scaling, feedback pela média das 2 amostras
+  anteriores; raízes de multisample centradas na faixa usada,
+  nunca a mais de 6 semitons da nota; loop só quando o nível
+  audível do carrier sustenta de verdade, com o decay D2R
+  continuando como envelope SF2 sobre o loop). PSG
+  quadrada/noise e bateria entram também (samples DAC
+  originais quando extraíveis da fonte; sintetizados e
+  declarados quando não; bateria no banco 128 do SF2).
+- **O volume é codificado uma vez só, na velocity, como
+  atenuação verdadeira em dB** (volume SMPS = offset de TL dos
+  carriers, 0,75 dB/passo; PSG 2 dB/passo; curva quadrática de
+  velocity do SF2/GM, CC7 fixo em 127), calibrado stem a stem
+  contra renders VGM de referência. O MIDI GM comprime essa
+  faixa de atenuação p/ o balanço sobreviver num font GM
+  comum.
 - Os presets do SF2 são **sequenciais em banco 0 (programa 0,
   1, 2, ...)**, um por voz, e o MIDI exato os seleciona com
   troca de programa quando a voz muda — o esquema que qualquer
   player/DAW seleciona ao carregar um SF2. Um **`-gm.mid`**
   separado carrega o programa GM certo por voz para
   sintetizador GM comum sem o SF2.
-- O programa GM por voz é decidido pela função do canal +
-  assinatura do patch, com tabela de vozes SMPS conhecidas
-  validadas canal a canal contra a referência VGM (ex.: trompete,
-  baixo synth, piano elétrico, cordas e metais de Green
-  Hill/Emerald Hill).
+- O programa GM por voz é função determinística de (patch,
+  função do canal) — mesmo patch + mesma função = mesmo GM
+  sempre, e as regras por função impedem a melodia de virar
+  baixo/pizzicato/acordeão — com tabela de vozes SMPS
+  conhecidas validadas canal a canal contra a referência VGM
+  (trompete, baixo synth, piano elétrico, cordas, metais e
+  órgão de Green Hill, Emerald Hill, Chemical Plant, Aquatic
+  Ruin e Hidden Palace).
 - Os `.opm` carregam o patch cru por voz para editores
   Furnace/OPM; o `indice.json` mapeia programa SF2 + programa GM aos
   parâmetros do patch.

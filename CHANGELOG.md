@@ -6,6 +6,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [Português abaixo](#português).
 
+## [0.6.0] - 2026-12-29
+
+### Fixed
+
+- **OP2/OP3 swapped in raw SMPS voices (`vDB`/`rDB`)**: the
+  original-source assembler emitted driver order
+  (OP1,OP3,OP2,OP4) and the reader read it straight, swapping
+  operators 2 and 3 in 164/403 patches of a 53-song audit
+  (22 songs, all from the second game of the audited set;
+  Green Hill was unaffected, which is why it sounded right and
+  the rest did not). `vDB` arguments are written OP1..OP4 (the
+  macro swapped them), `rDB` arguments are written in driver
+  order; both are now normalized to OP1..OP4. Patches now match
+  the VGM chip registers.
+- **Level balance**: driver volume was encoded twice (velocity
+  AND CC7, with 200/400 cB SF2 modulators), a double compressed
+  attenuation that pushed harmony stems +13 dB over the VGM
+  reference while bass/drums sank. Volume is now encoded once,
+  in velocity, as true attenuation in dB (SMPS 0.75 dB/step,
+  PSG 2 dB/step, standard 960 cB square-law modulators, CC7
+  fixed at 127), calibrated stem by stem against VGM renders.
+  Removed the per-preset peak ceiling and the hand bass cut;
+  carrier TL is normalized in the sample and carried in
+  velocity, so volume is never counted twice (also for `.vgm`
+  input). The GM MIDI compresses the attenuation range so the
+  balance survives a plain GM font.
+- **Envelope**: loop froze the level near the attack in 86% of
+  FM zones and D2R never continued. Now the YM2612
+  effective-rate table with rate scaling (attack exponential in
+  dB; a low AR no longer takes 437 ms), loop only when the
+  audible carrier level truly sustains with D2R continuing as
+  an SF2 hold/decay/sustain envelope over the loop, release
+  from the slowest audible carrier (not the fastest), multisample
+  roots centered on the used range (≤6 semitones), feedback
+  averaged over the last two samples, and FM depth/feedback
+  recalibrated on fb7 algorithm 2/3/5 voices against VGM, not
+  only on Green Hill.
+- **PSG**: removed the fixed SF2 decay/sustain envelope that
+  erased long PSG notes, calibrated square/noise levels against
+  the VGM PSG stem, single CC7 on the shared drum channel, and
+  bank-128 select (CC0=1/CC32=0) for the exact drum preset.
+- **GM mapping**: program is now a deterministic function of
+  (patch, channel function) — same patch + same function always
+  the same GM (21 inconsistent cases before), function rules
+  keep melody from becoming bass/pizzicato/accordion/electric
+  piano, and the known-voice table was expanded and rehashed
+  (Green Hill, Emerald Hill, Chemical Plant, Aquatic Ruin,
+  Hidden Palace validated against VGM). SF2 presets are
+  deduplicated by patch alone (115 duplicates before) and preset
+  names start with channel/voice/GM inside the 20-char limit.
+
 ## [0.5.0] - 2026-12-28
 
 ### Fixed
@@ -68,6 +119,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   symbol/macro definitions from `INCLUDE` libraries, Sonic 1
   tempo formula detection, and parameterless `$F9` pan command
   no longer stop the channel.
+
+## [0.6.0] - 2026-12-29
+
+### Corrigido
+
+- **OP2/OP3 trocados nas vozes SMPS cruas (`vDB`/`rDB`)**: o
+  montador do fonte original emitia em ordem de driver
+  (OP1,OP3,OP2,OP4) e a leitura era reta, trocando os
+  operadores 2 e 3 em 164/403 patches de uma auditoria de 53
+  músicas (22 músicas, todas do segundo jogo do conjunto
+  auditado; Green Hill não era atingida — por isso ela soava
+  certa e as outras não). Os argumentos de `vDB` estão
+  escritos OP1..OP4 (quem trocava era a macro), os de `rDB`
+  estão em ordem de driver; ambos agora normalizados p/
+  OP1..OP4. Os patches batem com os registradores do VGM.
+- **Balanço de nível**: o volume do driver era codificado duas
+  vezes (velocity E CC7, moduladores SF2 de 200/400 cB),
+  atenuação dupla e comprimida que punha os stems de harmonia
+  +13 dB acima da referência VGM enquanto baixo/bateria
+  sumiam. Agora o volume vai uma vez só, na velocity, como
+  atenuação verdadeira em dB (SMPS 0,75 dB/passo, PSG
+  2 dB/passo, moduladores padrão de 960 cB em lei quadrática,
+  CC7 fixo em 127), calibrado stem a stem contra renders VGM.
+  Saíram o teto de pico por preset e o corte manual do baixo;
+  o TL de carrier é normalizado no sample e carregado na
+  velocity, sem contar volume duas vezes (vale p/ `.vgm`
+  também). O MIDI GM comprime a faixa de atenuação p/ o
+  balanço sobreviver num font GM comum.
+- **Envelope**: o loop congelava o nível perto do ataque em
+  86% das zonas FM e o D2R nunca continuava. Agora tabela de
+  taxas efetivas do YM2612 com rate scaling (ataque
+  exponencial em dB; AR baixo não leva mais 437 ms), loop só
+  quando o nível audível do carrier sustenta de verdade com o
+  D2R continuando como envelope SF2 (hold/decay/sustain) sobre
+  o loop, release pelo carrier audível mais lento (não o mais
+  rápido), raízes de multisample centradas na faixa usada
+  (≤6 semitons), feedback pela média das 2 amostras anteriores
+  e profundidade/feedback recalibrados em vozes fb7 de
+  algoritmo 2/3/5 contra o VGM, não só na Green Hill.
+- **PSG**: saiu o envelope SF2 fixo de decay/sustain que
+  apagava nota longa de PSG, níveis de quadrada/noise
+  calibrados contra o stem PSG do VGM, CC7 único no canal de
+  bateria compartilhado e seleção do banco 128 (CC0=1/CC32=0)
+  p/ o preset exato de bateria.
+- **Mapeamento GM**: o programa agora é função determinística
+  de (patch, função do canal) — mesmo patch + mesma função =
+  mesmo GM sempre (21 casos inconsistentes antes), regras por
+  função impedem a melodia de virar
+  baixo/pizzicato/acordeão/piano elétrico, e a tabela de vozes
+  conhecidas foi expandida e re-hasheada (Green Hill, Emerald
+  Hill, Chemical Plant, Aquatic Ruin e Hidden Palace validadas
+  contra o VGM). Presets SF2 deduplicados só pelo patch (115
+  duplicados antes) e nome de preset começando com
+  canal/voz/GM dentro do limite de 20 caracteres.
 
 ## [0.5.0] - 2026-12-28
 

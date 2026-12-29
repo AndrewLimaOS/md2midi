@@ -754,3 +754,27 @@ auditoria.
   chips (contados na auditoria, ignorados). Modulação, detune
   fino e envelopes PSG são contados como perda, e noise PSG
   sustentado não vira retrigger de hi-hat.
+
+## Graphical interface (Qt) / Interface gráfica (Qt)
+
+EN: `md2midi_gui.py` is a Qt (PySide6) window for Windows, Linux and
+macOS: drag .fur/.vgm/.vgz/.bin/.asm/.s files in, optionally enable
+exact instruments or pick a named-preset SoundFont with game/zone,
+press Convert and read the same log as the CLI, with a button to open
+the output folder. Install with `pip install -r requirements-gui.txt`,
+then run `MD2MIDI-GUI.bat` (Windows), `./md2midi-gui.sh`
+(Linux/macOS) or `python md2midi_gui.py`. A windowed single-file build
+is available via `pyinstaller packaging/md2midi-gui.spec` (the same
+executable also runs the CLI with `--cli`). The CLI itself stays
+stdlib-only.
+
+PT: `md2midi_gui.py` é uma janela Qt (PySide6) para Windows, Linux e
+macOS: arraste arquivos .fur/.vgm/.vgz/.bin/.asm/.s, ative
+opcionalmente os instrumentos exatos ou escolha um SoundFont de
+presets nomeados com jogo/zona, aperte Converter e leia o mesmo log da
+CLI, com botão para abrir a pasta de saída. Instale com
+`pip install -r requirements-gui.txt` e rode `MD2MIDI-GUI.bat`
+(Windows), `./md2midi-gui.sh` (Linux/macOS) ou
+`python md2midi_gui.py`. Executável único sem console:
+`pyinstaller packaging/md2midi-gui.spec` (o mesmo executável roda a CLI
+com `--cli`). A CLI continua só com a stdlib.

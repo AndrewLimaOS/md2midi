@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [Português abaixo](#português).
 
+## [0.13.0] - 2026-12-29
+
+### Added
+
+- **Qt graphical interface** (`md2midi_gui.py`, PySide6, Windows/Linux/
+  macOS): drag-and-drop files, exact-instruments and named-preset
+  SoundFont (game/zone) options, convert button, CLI log and
+  open-output-folder button. Launchers `MD2MIDI-GUI.bat` /
+  `md2midi-gui.sh`, `requirements-gui.txt` and a windowed PyInstaller
+  spec (`packaging/md2midi-gui.spec`).
+
 ## [0.12.5] - 2026-12-29
 
 ### Fixed

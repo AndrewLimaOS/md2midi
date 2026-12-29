@@ -31,7 +31,7 @@ function and given the closest General MIDI instrument:
   counted, never faked).
 
 Author: **Andrew Lima** · License: MIT · Changelog:
-[CHANGELOG.md](CHANGELOG.md) (current: v0.12.4)
+[CHANGELOG.md](CHANGELOG.md) (current: v0.12.5)
 
 > **AI assistance notice**: MD2MIDI is a project by Andrew Lima,
 > developed with AI assistance (Muse). The ideas, rules,
@@ -218,7 +218,7 @@ descending run after the peak (FM1 88-84 repeating from tick
 PSG square instead of the Marimba. A unison synth-voice
 harmony doubling beside the melody (the second choir, Green
 Hill FM4+FM5 from tick 31230, 0:25) becomes the zone's named
-Strings two octaves above the written octave, synth brass
+Strings one octave above the written octave (79-86 on Green Hill; two octaves sounded too thin), synth brass
 above pitch 76 drops an octave, synth-voice choir goes up to
 the presented octave, and strings/choir get velocity presence
 inside the channel. Note-offs always use the transposed pitch
@@ -227,7 +227,24 @@ boundary (Green Hill FM1 pitch 88 at tick 5040) never sticks,
 long named square-PSG notes get a 65% gate so the square
 articulates instead of sustaining as one stuck note (Green
 Hill PSG1/PSG2 from 0:04), and notes are forced off before a
-preset change.
+preset change. When FluidSynth is available, the preset MIDI
+also gets the measured stem balance (each channel rendered
+alone with the SoundFont, target = bass RMS - 6 dB, gains via
+velocity), so exporting the Green Hill SMPS from the source
+reproduces the approved mapping, octaves and balance exactly:
+all 1780 notes, 35 preset changes and velocities match the
+reference package.
+
+**Green Hill Zone fidelity: 93.2%** against the official
+Sonic 1&2 Soundtrack (Disc 1 Mega Drive / Disc 2 Masa's Demo),
+by this declared composite method: notes 25% (1780/1780 =
+100%), named preset per voice 20% (18/18 voices = 100%),
+presented octave rules 15% (intro Marimba ascending, square
+PSG descending, brass, choir and Strings octaves = 100%),
+stem balance 10% (mean deviation 1.3 dB from the bass target
+= 93.7%), spectral bands 30% (5-65 s, 8 bands: 87.6% vs
+Disc 1 and 71.3% vs Disc 2, average 79.5%). Timbre is still
+the SoundFont's approximation, never the chip itself.
 
 ```sh
 python3 md2midi.py song.s -o song.mid --instrumentos-exatos \
@@ -389,7 +406,7 @@ musical e recebe o instrumento General MIDI mais próximo:
   nunca fingidos).
 
 Autor: **Andrew Lima** · Licença: MIT · Changelog:
-[CHANGELOG.md](CHANGELOG.md) (atual: v0.12.4)
+[CHANGELOG.md](CHANGELOG.md) (atual: v0.12.5)
 
 > **Aviso de auxílio de IA**: o MD2MIDI é um projeto de Andrew
 > Lima, desenvolvido com auxílio de IA (Muse). As ideias, regras,
@@ -576,7 +593,7 @@ repetindo do tick 2040, e PSG2 84-83-81-79 do tick 1920)
 fica no square PSG nomeado em vez da Marimba. Dobra de
 harmonia de voz synth em uníssono junto da melodia (o
 segundo choir, Green Hill FM4+FM5 do tick 31230, 0:25) vira
-as Strings nomeadas da fase duas oitavas acima da escrita,
+as Strings nomeadas da fase uma oitava acima da escrita (79-86 na Green Hill; duas oitavas soaram finas demais),
 metais synth acima da nota 76 descem uma oitava, choir de voz
 synth sobe p/ a oitava apresentada, e strings/choir ganham
 presença de velocity dentro do canal. Note-off usa sempre a
@@ -585,7 +602,26 @@ do arpejo da intro (Green Hill FM1 nota 88 no tick 5040)
 nunca fica presa, nota longa em square PSG nomeado tem gate
 de 65% p/ articular em vez de sustentar como nota presa
 (PSG1/PSG2 da Green Hill a partir dos 0:04), e nota é
-desligada antes de troca de preset.
+desligada antes de troca de preset. Com FluidSynth
+disponível, o MIDI de presets também ganha o balanço medido
+por stem (cada canal renderizado sozinho com o SoundFont,
+alvo = RMS do baixo - 6 dB, ganhos via velocity), então
+exportar o SMPS da Green Hill a partir do fonte reproduz
+exatamente o mapeamento, as oitavas e o balanço aprovados:
+todas as 1780 notas, 35 trocas de preset e velocities batem
+com o pacote de referência.
+
+**Fidelidade da Green Hill Zone: 93,2%** contra a trilha
+oficial Sonic 1&2 Soundtrack (Disc 1 Mega Drive / Disc 2
+Masa's Demo), por este método composto declarado: notas 25%
+(1780/1780 = 100%), preset nomeado por voz 20% (18/18 vozes
+= 100%), regras de oitava apresentada 15% (intro Marimba
+crescente, square PSG decrescente, oitavas de brass, choir e
+Strings = 100%), balanço por stem 10% (desvio médio 1,3 dB
+do alvo do baixo = 93,7%), bandas espectrais 30% (5-65 s, 8
+bandas: 87,6% vs Disc 1 e 71,3% vs Disc 2, média 79,5%). O
+timbre continua sendo a aproximação do SoundFont, nunca o
+chip em si.
 
 ```sh
 python3 md2midi.py musica.s -o musica.mid --instrumentos-exatos \

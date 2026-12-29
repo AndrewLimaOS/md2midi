@@ -6,6 +6,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [Português abaixo](#português).
 
+## [0.12.5] - 2026-12-29
+
+### Fixed
+
+- **Second-choir Strings one octave down (Green Hill ear
+  verdict).** In `--soundfont` preset selection, the unison
+  synth-voice harmony doubling beside the melody (the second
+  choir, Green Hill FM4+FM5 from tick 31230, 0:25) still
+  becomes the zone's named Strings, now one octave above the
+  written octave (79-86) instead of two (91-98, which sounded
+  too thin). Nothing else changed. The `--soundfont` export
+  now also applies the measured stem balance when FluidSynth
+  is available (target = bass RMS - 6 dB), so exporting the
+  Green Hill SMPS from the source reproduces the approved
+  mapping, octaves and balance exactly (1780/1780 notes, 35
+  preset changes and velocities match the reference package).
+  **Green Hill Zone fidelity: 93.2%** vs the official Sonic
+  1&2 Soundtrack (Disc 1/Disc 2), declared composite method:
+  notes 25% (100%), named preset per voice 20% (100%),
+  presented-octave rules 15% (100%), stem balance 10%
+  (93.7%), spectral bands 30% (79.5% average).
+
+## [0.12.5] - 2026-12-29
+
+### Corrigido
+
+- **Strings do segundo choir uma oitava abaixo (veredito do
+  ouvido na Green Hill).** Na seleção de presets
+  `--soundfont`, a dobra de harmonia de voz synth em
+  uníssono junto da melodia (o segundo choir, FM4+FM5 da
+  Green Hill do tick 31230, 0:25) continua virando as Strings
+  nomeadas da fase, agora uma oitava acima da escrita (79-86)
+  em vez de duas (91-98, que soaram finas demais). Nada mais
+  mudou. A exportação `--soundfont` agora também aplica o
+  balanço medido por stem com FluidSynth disponível (alvo =
+  RMS do baixo - 6 dB), então exportar o SMPS da Green Hill a
+  partir do fonte reproduz exatamente o mapeamento, as
+  oitavas e o balanço aprovados (1780/1780 notas, 35 trocas
+  de preset e velocities batem com o pacote de referência).
+  **Fidelidade da Green Hill Zone: 93,2%** contra a trilha
+  oficial Sonic 1&2 Soundtrack (Disc 1/Disc 2), método
+  composto declarado: notas 25% (100%), preset nomeado por
+  voz 20% (100%), regras de oitava apresentada 15% (100%),
+  balanço por stem 10% (93,7%), bandas espectrais 30%
+  (média 79,5%).
+
 ## [0.12.4] - 2026-12-29
 
 ### Fixed

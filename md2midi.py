@@ -33,14 +33,19 @@ Licença MIT. Python 3, só biblioteca padrão.
 """
 
 import argparse
+import array
 import gzip
 import hashlib
 import json
 import math
 import os
 import re
+import shutil
 import struct
+import subprocess
 import sys
+import tempfile
+import wave
 import zlib
 from collections import Counter
 
@@ -4464,8 +4469,8 @@ def converter(entrada, saida, titulo=None, bpm_forcado=None,
 # - dobra de harmonia em uníssono com voz synth junto da
 #   melodia (ex. Green Hill FM4+FM5 voz 4 do tick 31230,
 #   0:25, segundo choir) vira as Strings nomeadas da fase
-#   duas oitavas acima da escrita (veredito do Athrio:
-#   uma oitava acima do que soava em 79-86);
+#   uma oitava acima da escrita (veredito do Athrio:
+#   79-86; duas oitavas, 91-98, soou fino demais);
 # - note-off usa a altura transposta do note-on (pilha por
 #   canal+altura): nota que cruza a fronteira do arpejo da
 #   intro (Green Hill FM1 88 no tick 5040, off no 5160)
@@ -4693,8 +4698,100 @@ def _escrever_midi_generico(caminho, header, tracks):
         f.write(out)
 
 
+def _rms_ativo_db(caminho_wav):
+    """RMS ativo mediano (dBFS) em janelas de 50 ms."""
+    w = wave.open(caminho_wav)
+    raw = w.readframes(w.getnframes())
+    canais = w.getnchannels()
+    w.close()
+    a = array.array('h')
+    a.frombytes(raw[:len(raw) - len(raw) % 2])
+    if canais > 1:
+        mono = [sum(a[i:i + canais]) / canais
+                for i in range(0, len(a) - canais + 1, canais)]
+    else:
+        mono = list(a)
+    win = 2205
+    rms = []
+    for i in range(0, len(mono) - win, win):
+        seg = mono[i:i + win]
+        r = math.sqrt(sum(x * x for x in seg) / len(seg)) / 32768
+        if r > 0.003:
+            rms.append(r)
+    if not rms:
+        return None
+    rms.sort()
+    return 20 * math.log10(rms[len(rms) // 2])
+
+
+def _balancear_presets(dst, auditoria, caminho_sf2):
+    """Balanço medido por stem (mesma lei do pacote STH):
+    renderiza cada canal sozinho com o SF2 no FluidSynth,
+    alvo = RMS do baixo - 6 dB, baixo -6 dB e os restantes
+    sobem via velocity (lei ~40log10). Sem FluidSynth no
+    PATH, devolve None e o MIDI fica sem balanço medido."""
+    if not caminho_sf2 or not shutil.which('fluidsynth'):
+        return None
+    header, _ppq, tracks = _parse_midi_generico(dst)
+    funcao_canal = {}
+    for c in auditoria.get('canais', []):
+        funcao_canal.setdefault(c['canal_midi'], c['funcao'])
+    canais = sorted({(d[0] & 0x0F) + 1
+                     for evs in tracks for _t, d in evs
+                     if d[0] < 0xF0 and (d[0] & 0xF0) == 0x90
+                     and d[2] > 0})
+    rms = {}
+    with tempfile.TemporaryDirectory() as td:
+        for canal in canais:
+            tr = [[e for e in evs
+                   if e[1][0] >= 0xF0
+                   or ((e[1][0] & 0x0F) + 1) == canal]
+                  for evs in tracks]
+            tmp = os.path.join(td, 'stem%d.mid' % canal)
+            wav = tmp + '.wav'
+            _escrever_midi_generico(tmp, header, tr)
+            r = subprocess.run(
+                ['fluidsynth', '-ni', '-g', '0.8', '-r', '44100',
+                 '-F', wav, caminho_sf2, tmp],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL)
+            if r.returncode == 0 and os.path.exists(wav):
+                db = _rms_ativo_db(wav)
+                if db is not None:
+                    rms[canal] = db
+    if not rms:
+        return None
+    baixos = [db for c, db in rms.items()
+              if funcao_canal.get(c) == 'baixo']
+    referencia = max(baixos) if baixos else max(rms.values())
+    alvo = referencia - 6.0
+    ganhos = {}
+    for c, db in rms.items():
+        if funcao_canal.get(c) == 'baixo' and baixos:
+            ganhos[c] = -6.0
+        else:
+            ganhos[c] = max(-12.0, min(24.0, alvo - db))
+    for evs in tracks:
+        for e in evs:
+            d = e[1]
+            if (d[0] & 0xF0) == 0x90 and d[2] > 0:
+                g = ganhos.get((d[0] & 0x0F) + 1)
+                if g:
+                    escala = 10 ** (g / 40)
+                    e[1] = bytes([d[0], d[1], max(
+                        1, min(127, round(d[2] * escala)))])
+    _escrever_midi_generico(dst, header, tracks)
+    return dict(referencia_baixo_db=round(referencia, 1),
+                alvo_db=round(alvo, 1),
+                canais={str(c): dict(
+                    funcao=funcao_canal.get(c),
+                    rms_antes_db=round(rms[c], 1),
+                    ganho_db=round(ganhos[c], 1))
+                    for c in sorted(rms)})
+
+
 def mapear_midi_presets(src, dst, auditoria, presets, jogo=None,
-                        tokens=()):
+                        tokens=(), caminho_sf2=None):
     """Reescreve o MIDI convertido p/ os melhores presets do
     SF2 (CC0=banco do preset + program change), com as
     correções de registro/volume do cabeçalho desta seção.
@@ -4839,9 +4936,9 @@ def mapear_midi_presets(src, dst, auditoria, presets, jogo=None,
                                   'mediano %s ticks) -> preset '
                                   'nomeado da fase' % gap)
             # segundo choir em uníssono junto da melodia vira
-            # as Strings nomeadas da fase duas oitavas acima da
+            # as Strings nomeadas da fase uma oitava acima da
             # escrita (Green Hill 0:25; veredito do Athrio:
-            # uma oitava acima do que soava em 79-86)
+            # 79-86, nao 91-98 fino demais)
             dobra_strings = False
             if (canal['canal_midi'],
                     v['programa_sf2']) in dobras_choir:
@@ -4853,13 +4950,13 @@ def mapear_midi_presets(src, dst, auditoria, presets, jogo=None,
                     dobra_strings = True
                     motivo = ('dobra de choir em unissono junto '
                               'da melodia (segundo choir) -> '
-                              'Strings nomeadas da fase duas '
-                              'oitavas acima da escrita')
+                              'Strings nomeadas da fase uma '
+                              'oitava acima da escrita')
             semi = 0
             if dobra_strings:
-                semi = 24
-                motivo += ('; +24 semitons (strings uma oitava '
-                           'acima do que soava)')
+                semi = 12
+                motivo += ('; +12 semitons (strings uma oitava '
+                           'acima da escrita)')
             elif v['programa_gm'] == 54:
                 # melodia e fundo: choir na oitava apresentada
                 # (carrier MUL=2 do patch; sem isto o choir
@@ -5069,6 +5166,18 @@ def mapear_midi_presets(src, dst, auditoria, presets, jogo=None,
                     [0x80 | (canal - 1), altura, 64])])
         evs[:] = novos
     _escrever_midi_generico(dst, header, tracks)
+    balanco = _balancear_presets(dst, auditoria, caminho_sf2)
+    if balanco:
+        linhas.append(dict(
+            canal_origem='balanco', funcao='balanco', voz='-',
+            programa_gm=None, instrumento='Balanco por stem',
+            preset_sf2='-', transposicao_semitons=0,
+            motivo=('balanco medido por stem no FluidSynth: '
+                    'alvo %.1f dB (baixo %.1f - 6), ganhos %s'
+                    % (balanco['alvo_db'],
+                       balanco['referencia_baixo_db'],
+                       {c: v['ganho_db'] for c, v in
+                        balanco['canais'].items()}))))
     return linhas
 
 
@@ -5153,7 +5262,8 @@ def main(argv=None):
             saida, caminho_presets, auditoria, presets,
             jogo=args.jogo,
             tokens=[t.strip() for t in (args.zona or '').split(',')
-                    if t.strip()])
+                    if t.strip()],
+            caminho_sf2=args.presets_sf2)
         auditoria['presets_sf2'] = dict(
             arquivo=os.path.basename(args.presets_sf2),
             jogo=args.jogo, zona=args.zona,

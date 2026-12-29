@@ -6,6 +6,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [Português abaixo](#português).
 
+## [0.12.4] - 2026-12-29
+
+### Fixed
+
+- **Square-PSG stuck sustain and second-choir Strings one
+  more octave up (Green Hill ear verdict, 0:04 and 0:25).**
+  In `--soundfont` preset selection, long notes on a named
+  square-PSG preset now get a 65% gate so the square
+  articulates with a breath instead of sustaining as one
+  stuck note (Green Hill PSG1/PSG2 from 0:04 at bass
+  volume), notes are forced off before a preset change,
+  and any note without a note-off is closed. The second
+  choir beside the melody (FM4+FM5 from tick 31230, 0:25)
+  still becomes the zone's named Strings, now one octave
+  above what it sounded like (79-86 -> 91-98, two octaves
+  above the written octave).
+
+## [0.12.4] - 2026-12-29
+
+### Corrigido
+
+- **Sustentação presa do square PSG e Strings do segundo
+  choir mais uma oitava acima (veredito do ouvido na Green
+  Hill, 0:04 e 0:25).** Na seleção de presets
+  `--soundfont`, notas longas em preset square PSG nomeado
+  agora têm gate de 65% p/ o square articular com respiro
+  em vez de sustentar como nota presa (PSG1/PSG2 da Green
+  Hill a partir dos 0:04 no volume do baixo), notas são
+  desligadas antes de troca de preset e qualquer nota sem
+  note-off é fechada. O segundo choir junto da melodia
+  (FM4+FM5 do tick 31230, 0:25) continua virando as
+  Strings nomeadas da fase, agora uma oitava acima do que
+  soava (79-86 -> 91-98, duas oitavas acima da escrita).
+
 ## [0.12.3] - 2026-12-29
 
 ### Fixed

@@ -4463,13 +4463,18 @@ def converter(entrada, saida, titulo=None, bpm_forcado=None,
 #   84-83-81-79 do tick 1920) ficam no square PSG nomeado;
 # - dobra de harmonia em uníssono com voz synth junto da
 #   melodia (ex. Green Hill FM4+FM5 voz 4 do tick 31230,
-#   0:26, segundo choir) vira as Strings nomeadas da fase
-#   uma oitava acima da escrita (veredito do Athrio: "só
-#   uma oitava acima, só isso");
+#   0:25, segundo choir) vira as Strings nomeadas da fase
+#   duas oitavas acima da escrita (veredito do Athrio:
+#   uma oitava acima do que soava em 79-86);
 # - note-off usa a altura transposta do note-on (pilha por
 #   canal+altura): nota que cruza a fronteira do arpejo da
 #   intro (Green Hill FM1 88 no tick 5040, off no 5160)
 #   desligava transposta e ficava presa o trecho inteiro;
+# - square PSG com respiro: gate de 65% nas notas longas
+#   do preset square (sustentação contínua sem articulação
+#   soava nota presa a partir dos 0:04 da Green Hill, com
+#   PSG1/PSG2 no volume do baixo), note-off forçado antes
+#   de troca de preset e fechamento de nota sem note-off;
 # - brass synth acima de 76 desce uma oitava (estava uma
 #   oitava acima do normal na Green Hill);
 # - voz synth de harmonia/contramelodia sobe uma oitava
@@ -4834,8 +4839,9 @@ def mapear_midi_presets(src, dst, auditoria, presets, jogo=None,
                                   'mediano %s ticks) -> preset '
                                   'nomeado da fase' % gap)
             # segundo choir em uníssono junto da melodia vira
-            # as Strings nomeadas da fase uma oitava acima da
-            # escrita (Green Hill 0:26; veredito do Athrio)
+            # as Strings nomeadas da fase duas oitavas acima da
+            # escrita (Green Hill 0:25; veredito do Athrio:
+            # uma oitava acima do que soava em 79-86)
             dobra_strings = False
             if (canal['canal_midi'],
                     v['programa_sf2']) in dobras_choir:
@@ -4847,12 +4853,13 @@ def mapear_midi_presets(src, dst, auditoria, presets, jogo=None,
                     dobra_strings = True
                     motivo = ('dobra de choir em unissono junto '
                               'da melodia (segundo choir) -> '
-                              'Strings nomeadas da fase uma '
-                              'oitava acima da escrita')
+                              'Strings nomeadas da fase duas '
+                              'oitavas acima da escrita')
             semi = 0
             if dobra_strings:
-                semi = 12
-                motivo += '; +12 semitons (strings uma oitava acima)'
+                semi = 24
+                motivo += ('; +24 semitons (strings uma oitava '
+                           'acima do que soava)')
             elif v['programa_gm'] == 54:
                 # melodia e fundo: choir na oitava apresentada
                 # (carrier MUL=2 do patch; sem isto o choir
@@ -5005,6 +5012,61 @@ def mapear_midi_presets(src, dst, auditoria, presets, jogo=None,
                     if pilha:
                         data = bytes([st, pilha.pop(0), data[2]])
             novos.append([tick, data])
+        evs[:] = novos
+    # Pós-processo anti-nota-presa (veredito Green Hill
+    # 0:04): square PSG sustenta sem articulação e soa
+    # nota presa; gate de 65% nas notas square longas,
+    # note-off forçado antes de troca de preset e
+    # fechamento de qualquer nota sem note-off.
+    nome_preset = {(p['banco'], p['programa']): p['nome']
+                   for p in presets}
+    for evs in tracks:
+        ordenados = sorted(evs, key=lambda e: e[0])
+        banco_atual = {}
+        prog_atual = {}
+        ativas = {}  # (canal, altura) -> [(tick_on, nome)]
+        fechadas_forcado = {}
+        novos = []
+        ultimo_tick = ordenados[-1][0] if ordenados else 0
+        for tick, data in ordenados:
+            st = data[0]
+            canal = (st & 0x0F) + 1
+            if (st & 0xF0) == 0xB0 and data[1] == 0:
+                banco_atual[canal] = data[2]
+            elif (st & 0xF0) == 0xC0:
+                for (c, altura), pilha in list(ativas.items()):
+                    if c != canal:
+                        continue
+                    for _on, _nome in pilha:
+                        novos.append([tick, bytes(
+                            [0x80 | (canal - 1), altura, 64])])
+                        fechadas_forcado[(canal, altura)] = (
+                            fechadas_forcado.get(
+                                (canal, altura), 0) + 1)
+                    pilha.clear()
+                prog_atual[canal] = data[1]
+            elif (st & 0xF0) == 0x90 and data[2] > 0:
+                nome = nome_preset.get(
+                    (banco_atual.get(canal, 0),
+                     prog_atual.get(canal)), '')
+                ativas.setdefault((canal, data[1]),
+                                  []).append((tick, nome))
+            elif (st & 0xF0) == 0x80 or (
+                    (st & 0xF0) == 0x90 and data[2] == 0):
+                pilha = ativas.get((canal, data[1]))
+                if pilha:
+                    on, nome = pilha.pop(0)
+                    if 'Square' in nome and tick - on >= 180:
+                        tick = on + max(60, int(
+                            (tick - on) * 0.65))
+                elif fechadas_forcado.get((canal, data[1])):
+                    fechadas_forcado[(canal, data[1])] -= 1
+                    continue  # off já forçado na troca
+            novos.append([tick, data])
+        for (canal, altura), pilha in ativas.items():
+            for _on, _nome in pilha:
+                novos.append([ultimo_tick + ppq // 4, bytes(
+                    [0x80 | (canal - 1), altura, 64])])
         evs[:] = novos
     _escrever_midi_generico(dst, header, tracks)
     return linhas

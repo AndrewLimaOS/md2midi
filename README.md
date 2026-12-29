@@ -31,7 +31,7 @@ function and given the closest General MIDI instrument:
   counted, never faked).
 
 Author: **Andrew Lima** · License: MIT · Changelog:
-[CHANGELOG.md](CHANGELOG.md) (current: v0.7.0)
+[CHANGELOG.md](CHANGELOG.md) (current: v0.12.4)
 
 > **AI assistance notice**: MD2MIDI is a project by Andrew Lima,
 > developed with AI assistance (Muse). The ideas, rules,
@@ -217,13 +217,17 @@ descending run after the peak (FM1 88-84 repeating from tick
 2040, and PSG2 84-83-81-79 from tick 1920) stays on the named
 PSG square instead of the Marimba. A unison synth-voice
 harmony doubling beside the melody (the second choir, Green
-Hill FM4+FM5 from tick 31230, 0:26) becomes the zone's named
-Strings one octave above the written octave, synth brass
+Hill FM4+FM5 from tick 31230, 0:25) becomes the zone's named
+Strings two octaves above the written octave, synth brass
 above pitch 76 drops an octave, synth-voice choir goes up to
 the presented octave, and strings/choir get velocity presence
 inside the channel. Note-offs always use the transposed pitch
 of their note-on, so a note crossing the intro-arpeggio
-boundary (Green Hill FM1 pitch 88 at tick 5040) never sticks.
+boundary (Green Hill FM1 pitch 88 at tick 5040) never sticks,
+long named square-PSG notes get a 65% gate so the square
+articulates instead of sustaining as one stuck note (Green
+Hill PSG1/PSG2 from 0:04), and notes are forced off before a
+preset change.
 
 ```sh
 python3 md2midi.py song.s -o song.mid --instrumentos-exatos \
@@ -385,7 +389,7 @@ musical e recebe o instrumento General MIDI mais próximo:
   nunca fingidos).
 
 Autor: **Andrew Lima** · Licença: MIT · Changelog:
-[CHANGELOG.md](CHANGELOG.md) (atual: v0.7.0)
+[CHANGELOG.md](CHANGELOG.md) (atual: v0.12.4)
 
 > **Aviso de auxílio de IA**: o MD2MIDI é um projeto de Andrew
 > Lima, desenvolvido com auxílio de IA (Muse). As ideias, regras,
@@ -571,14 +575,17 @@ crescente até o pico (Green Hill FM1/FM3 ticks 0-1920, pico
 repetindo do tick 2040, e PSG2 84-83-81-79 do tick 1920)
 fica no square PSG nomeado em vez da Marimba. Dobra de
 harmonia de voz synth em uníssono junto da melodia (o
-segundo choir, Green Hill FM4+FM5 do tick 31230, 0:26) vira
-as Strings nomeadas da fase uma oitava acima da escrita,
+segundo choir, Green Hill FM4+FM5 do tick 31230, 0:25) vira
+as Strings nomeadas da fase duas oitavas acima da escrita,
 metais synth acima da nota 76 descem uma oitava, choir de voz
 synth sobe p/ a oitava apresentada, e strings/choir ganham
 presença de velocity dentro do canal. Note-off usa sempre a
 altura transposta do note-on, então nota que cruza a fronteira
 do arpejo da intro (Green Hill FM1 nota 88 no tick 5040)
-nunca fica presa.
+nunca fica presa, nota longa em square PSG nomeado tem gate
+de 65% p/ articular em vez de sustentar como nota presa
+(PSG1/PSG2 da Green Hill a partir dos 0:04), e nota é
+desligada antes de troca de preset.
 
 ```sh
 python3 md2midi.py musica.s -o musica.mid --instrumentos-exatos \

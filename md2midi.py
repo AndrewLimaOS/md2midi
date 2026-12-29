@@ -4079,17 +4079,25 @@ def converter(entrada, saida, titulo=None, bpm_forcado=None,
     classificar(canais, musica['duracao_beats'])
     for c in canais:
         ajustar_instrumento(c)
-    # Balanço apresentado na OST (Athrio, 29/12/2026): baixo
-    # original presente (+5 dB) e Square Lead PSG mais baixo
-    # (-7 dB) — o square estava alto demais e o baixo sumia
-    # na reprodução do SF2/GM.
+    # Balanço apresentado na OST/Masa's Demo (Athrio,
+    # 29/12/2026; conferido contra o álbum oficial Sonic
+    # 1&2 Soundtrack 2011, Disc 1 Mega Drive + Disc 2
+    # Masa's Demo): baixo presente, Square Lead PSG abaixo
+    # da melodia, fundo de harmonia/ensemble audível — na
+    # v0.9.0 o centroide dos renders ficava 450-650 Hz
+    # contra 690-1000 Hz das demos e a energia abaixo de
+    # 120 Hz do baixo ficava abaixo da demo em GHZ/EHZ/CPZ.
+    # Ganhos por função, em dB:
+    _GANHO_FUNCAO_DB = {'baixo': 8.0, 'melodia': 3.0,
+                        'contramelodia': 2.0, 'harmonia': 3.0,
+                        'ritmica': 2.0, 'arpejo': 2.0}
     for c in canais:
         if c.get('bateria'):
             continue
-        if c.get('funcao') == 'baixo':
-            ganho_db = 5.0
-        elif c['tipo'] == 'psg':
-            ganho_db = -7.0
+        if c['tipo'] == 'psg':
+            ganho_db = -10.0
+        elif c.get('funcao') in _GANHO_FUNCAO_DB:
+            ganho_db = _GANHO_FUNCAO_DB[c['funcao']]
         else:
             continue
         for n in c['notas']:

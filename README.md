@@ -172,8 +172,11 @@ fluidsynth song-exatos.sf2 song.mid   # original FM patches
   synth brass, not Rhodes/electric piano; genuine ensemble
   background stays string ensemble). The VGM/register log is
   used for notes and structure, not as the timbre reference.
-  Balance follows the presentation too: bass present (+5 dB),
-  PSG square lead lower (-7 dB).
+  Balance follows the presentation too, checked against the
+  official Sonic 1&2 Soundtrack album (2011, Mega Drive +
+  Masa's Demo discs): bass present (+8 dB), melody +3 dB,
+  harmony/ensemble background +3 dB, PSG square lead lower
+  (-10 dB, below the melody).
 - `.opm` files carry the raw patch per voice for Furnace/OPM
   editors; `indice.json` maps SF2 program + GM program to patch parameters.
 
@@ -432,8 +435,11 @@ fluidsynth musica-exatos.sf2 musica.mid   # patches FM originais
   fica cordas ensemble — Green Hill, Emerald Hill, Chemical
   Plant, Aquatic Ruin e Hidden Palace). O VGM/log de
   registradores serve p/ notas e estrutura, não como
-  referência de timbre. Balanço pela apresentação: baixo
-  presente (+5 dB), lead square PSG mais baixo (-7 dB).
+  referência de timbre. Balanço pela apresentação, conferido contra o álbum
+  oficial Sonic 1&2 Soundtrack (2011, discos Mega Drive +
+  Masa's Demo): baixo presente (+8 dB), melodia +3 dB,
+  fundo de harmonia/ensemble +3 dB, lead square PSG mais
+  baixo (-10 dB, abaixo da melodia).
 - Os `.opm` carregam o patch cru por voz para editores
   Furnace/OPM; o `indice.json` mapeia programa SF2 + programa GM aos
   parâmetros do patch.

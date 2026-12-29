@@ -6,6 +6,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [Português abaixo](#português).
 
+## [0.10.0] - 2026-12-29
+
+### Changed
+
+- **Balance checked against the official Sonic 1&2 Soundtrack
+  album (2011)** — Disc 1 Mega Drive versions and Disc 2
+  Masa's Demo versions, including the Sonic 1 demos. The
+  album confirms the v0.9.0 palette (main melody synth voice,
+  synth brass chords, genuine string ensemble); measured
+  against it, the renders were still dark (centroid
+  450-650 Hz vs 690-1000 Hz in the demos) with the bass
+  below the demo in Green Hill/Emerald Hill/Chemical Plant.
+  Function balance is now bass +8 dB, melody +3 dB,
+  harmony/ensemble background +3 dB, counter-melody/rhythm/
+  arpeggio +2 dB and PSG square lead -10 dB (below the
+  melody, as presented).
+
+## [0.10.0] - 2026-12-29
+
+### Alterado
+
+- **Balanço conferido contra o álbum oficial Sonic 1&2
+  Soundtrack (2011)** — Disc 1 versões Mega Drive e Disc 2
+  versões Masa's Demo, incluindo as demos do Sonic 1. O
+  álbum confirma a paleta da v0.9.0 (melodia principal voz
+  synth, acordes metais synth, ensemble genuíno cordas
+  ensemble); medidos contra ele, os renders ainda estavam
+  escuros (centroide 450-650 Hz contra 690-1000 Hz nas
+  demos) e o baixo abaixo da demo em Green Hill/Emerald
+  Hill/Chemical Plant. Balanço por função agora: baixo
+  +8 dB, melodia +3 dB, fundo de harmonia/ensemble +3 dB,
+  contramelodia/rítmica/arpejo +2 dB e lead square PSG
+  -10 dB (abaixo da melodia, como apresentado).
+
 ## [0.9.0] - 2026-12-29
 
 ### Changed

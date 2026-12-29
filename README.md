@@ -31,7 +31,7 @@ function and given the closest General MIDI instrument:
   counted, never faked).
 
 Author: **Andrew Lima** · License: MIT · Changelog:
-[CHANGELOG.md](CHANGELOG.md) (current: v0.6.0)
+[CHANGELOG.md](CHANGELOG.md) (current: v0.7.0)
 
 > **AI assistance notice**: MD2MIDI is a project by Andrew Lima,
 > developed with AI assistance (Muse). The ideas, rules,
@@ -140,12 +140,18 @@ fluidsynth song-exatos.sf2 song.mid   # original FM patches
   127), calibrated stem by stem against VGM reference renders.
   The GM MIDI compresses that attenuation range so the balance
   survives a plain GM font.
-- The SF2 presets are **sequential in bank 0 (program 0, 1, 2,
-  ...)**, one per voice, and the exact MIDI selects them with a
-  program change whenever the voice changes — the scheme every
-  player/DAW selects when loading an SF2. A separate **`-gm.mid`**
-  carries the correct GM program per voice for plain GM synths
-  without the SF2.
+- Each SF2 preset sits at the **GM program of the voice's
+  original instrument** (trumpet 56, synth bass 38, square lead
+  80, electric-piano chords 4...), with the **bank as the voice
+  variant** inside that program (bank 0, 1, 2... per program).
+  The exact MIDI therefore sounds right both ways: with the SF2
+  loaded, bank+program select the original YM2612 patch; without
+  it, in a plain GM player the program already is the original
+  instrument — never piano (the previous sequential scheme,
+  program 0, 1, 2..., fell into the GM piano family whenever
+  the SF2 was not loaded). A separate **`-gm.mid`** carries the
+  same GM mapping with the balance compressed for plain GM
+  fonts.
 - GM program per voice is a deterministic function of
   (patch, channel function) — same patch + same function always
   gets the same GM program, and function rules keep melody from
@@ -155,7 +161,7 @@ fluidsynth song-exatos.sf2 song.mid   # original FM patches
   Hidden Palace trumpet, synth bass, electric piano, strings,
   brass, organ).
 - `.opm` files carry the raw patch per voice for Furnace/OPM
-  editors; `indice.json` maps SF2 program + GM program to patch parameters.
+  editors; `indice.json` maps bank + GM program to patch parameters.
 
 ## How each input is read
 
@@ -269,7 +275,7 @@ musical e recebe o instrumento General MIDI mais próximo:
   nunca fingidos).
 
 Autor: **Andrew Lima** · Licença: MIT · Changelog:
-[CHANGELOG.md](CHANGELOG.md) (atual: v0.6.0)
+[CHANGELOG.md](CHANGELOG.md) (atual: v0.7.0)
 
 > **Aviso de auxílio de IA**: o MD2MIDI é um projeto de Andrew
 > Lima, desenvolvido com auxílio de IA (Muse). As ideias, regras,
@@ -379,12 +385,18 @@ fluidsynth musica-exatos.sf2 musica.mid   # patches FM originais
   contra renders VGM de referência. O MIDI GM comprime essa
   faixa de atenuação p/ o balanço sobreviver num font GM
   comum.
-- Os presets do SF2 são **sequenciais em banco 0 (programa 0,
-  1, 2, ...)**, um por voz, e o MIDI exato os seleciona com
-  troca de programa quando a voz muda — o esquema que qualquer
-  player/DAW seleciona ao carregar um SF2. Um **`-gm.mid`**
-  separado carrega o programa GM certo por voz para
-  sintetizador GM comum sem o SF2.
+- Cada preset do SF2 fica no **programa GM do instrumento
+  original da voz** (trompete 56, baixo synth 38, lead square
+  80, acordes de piano elétrico 4...), com o **banco como
+  variante da voz** dentro daquele programa (banco 0, 1, 2...
+  por programa). Assim o MIDI exato soa certo dos dois jeitos:
+  com o SF2 carregado, banco+programa selecionam o patch
+  YM2612 original; sem o SF2, num player GM comum o programa
+  já é o instrumento original — nunca piano (o esquema
+  sequencial anterior, programa 0, 1, 2..., caía na família
+  dos pianos GM quando o SF2 não estava carregado). Um
+  **`-gm.mid`** separado carrega o mesmo mapeamento GM com o
+  balanço comprimido para font GM comum.
 - O programa GM por voz é função determinística de (patch,
   função do canal) — mesmo patch + mesma função = mesmo GM
   sempre, e as regras por função impedem a melodia de virar
@@ -394,7 +406,7 @@ fluidsynth musica-exatos.sf2 musica.mid   # patches FM originais
   órgão de Green Hill, Emerald Hill, Chemical Plant, Aquatic
   Ruin e Hidden Palace).
 - Os `.opm` carregam o patch cru por voz para editores
-  Furnace/OPM; o `indice.json` mapeia programa SF2 + programa GM aos
+  Furnace/OPM; o `indice.json` mapeia banco + programa GM aos
   parâmetros do patch.
 
 ## Como cada entrada é lida

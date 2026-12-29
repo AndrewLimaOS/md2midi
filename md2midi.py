@@ -62,7 +62,8 @@ FAMILIA_PROGRAMA = {
     'marimba': 12, 'orgao_hammond': 16, 'orgao_igreja': 19,
     'acordeao': 21, 'violao': 25, 'baixo_acustico': 32,
     'baixo_eletrico': 33, 'cordas_solo': 40,
-    'cordas_ensemble': 48, 'pizzicato': 45, 'trompete': 56,
+    'cordas_ensemble': 48, 'cordas_synth': 50,
+    'pizzicato': 45, 'trompete': 56,
     'trombone': 57, 'sax': 65, 'clarinete': 71,
     'percussivo': 47, 'etnico': 104, 'fx_synth': 96,
     'kick_fm': None,  # vira bateria GM 36
@@ -339,10 +340,10 @@ def _features_patch(patch):
 # (melodia nunca vira baixo/pizzicato/acordeão/piano
 # elétrico, como acontecia em 21 casos da auditoria).
 _GM_PERMITIDOS = {
-    'melodia': {0, 9, 16, 56, 57, 61, 65, 68, 71, 73, 80, 81},
-    'contramelodia': {0, 4, 16, 19, 40, 46, 48, 49, 52, 56,
+    'melodia': {9, 16, 56, 57, 61, 65, 68, 71, 73, 80, 81},
+    'contramelodia': {4, 16, 19, 40, 46, 48, 49, 50, 52, 56,
                       61, 73, 80, 81, 89},
-    'harmonia': {0, 4, 16, 19, 40, 46, 48, 49, 52, 61, 89},
+    'harmonia': {4, 16, 19, 40, 46, 48, 49, 50, 52, 61, 89},
     'baixo': {33, 36, 38},
     'ritmica': {0, 4, 12, 27, 28, 46},
     'arpejo': {4, 8, 9, 12, 46, 48},
@@ -367,7 +368,14 @@ def _gm_por_patch_funcao(patch, funcao):
         return 33, 'baixo_eletrico', 'baixo elétrico'
     if funcao == 'melodia':
         if f['percussivo'] >= 0.65 and f['sustenta'] < 0.35:
-            return 0, 'piano', 'melodia percussiva: piano'
+            # melodia FM percussiva do chip é stab de metais/
+            # lead synth, não piano acústico (veredito do
+            # Athrio 29/12: "somente pianos e pianos
+            # elétricos" — piano só onde a voz é piano mesmo,
+            # ex. acordes de piano elétrico na harmonia)
+            if f['brilho'] >= 0.45:
+                return 61, 'brass', 'melodia percussiva: metais'
+            return 81, 'lead_soft', 'melodia percussiva: lead'
         if f['brilho'] >= 0.5 and f['sustenta'] >= 0.3:
             if f['carriers'] >= 3:
                 return 61, 'brass', 'melodia brilhante: metais'
@@ -381,9 +389,9 @@ def _gm_por_patch_funcao(patch, funcao):
         return 81, 'lead_soft', 'melodia synth: lead suave'
     if funcao in ('harmonia', 'contramelodia'):
         if f['alg'] == 7:
-            if f['brilho'] < 0.35 and f['sustenta'] >= 0.7:
-                return 19, 'orgao_igreja', 'harmonia alg7: órgão'
-            return 16, 'orgao_hammond', 'harmonia alg7: órgão'
+            # 4 carriers aditivos = órgão FM (Hammond/drawbar),
+            # não órgão de igreja
+            return 16, 'orgao_hammond', 'harmonia alg7: órgão FM'
         if f['percussivo'] >= 0.55:
             return 4, 'epiano', 'harmonia percussiva: piano elétrico'
         if (f['brilho'] >= 0.75 and f['carriers'] >= 2
@@ -392,10 +400,21 @@ def _gm_por_patch_funcao(patch, funcao):
         if f['sustenta'] >= 0.55 and f['brilho'] < 0.4:
             if f['alg'] in (5, 6):
                 return 52, 'coro', 'harmonia suave: coro'
-            return 48, 'cordas_ensemble', 'harmonia suave: cordas'
+            if funcao == 'contramelodia':
+                return 48, 'cordas_ensemble', \
+                    'contramelodia suave: cordas'
+            # fundo sustentado do YM2612 é cordas synth/pad
+            # do chip, não ensemble orquestral (48 dominava
+            # 242/502 vozes e soava orquestra, não Mega Drive)
+            return 50, 'cordas_synth', \
+                'harmonia suave: cordas synth'
         if prog_fam in _GM_PERMITIDOS[funcao]:
             return prog_fam, fam, 'família do patch na harmonia'
-        return 48, 'cordas_ensemble', 'harmonia sustentada: cordas'
+        if funcao == 'contramelodia':
+            return 48, 'cordas_ensemble', \
+                'contramelodia sustentada: cordas'
+        return 50, 'cordas_synth', \
+            'harmonia sustentada: cordas synth'
     if funcao == 'ritmica':
         if f['percussivo'] >= 0.5 and f['brilho'] >= 0.6:
             return 12, 'marimba', 'rítmica percussiva: marimba'
@@ -3439,14 +3458,22 @@ def _release_timecents(preset):
 class BancoExato:
     """Banco de instrumentos exatos compartilhável entre músicas.
 
-    Cada voz FM única vira um preset SF2 sequencial em banco 0
-    (programa 0, 1, 2, ...; acima de 127 presets, banco sobe):
-    é o esquema que qualquer player/DAW seleciona ao carregar o
-    SF2, sem depender de CC0 exótico — o esquema anterior
-    (banco = voz, programa = GM) caía em preset errado ou no GM
-    genérico na maioria dos players. O programa GM certo de cada
-    voz fica guardado no preset/auditoria e no MIDI GM separado.
-    Bateria vai no banco 128 (preset de percussão), teclas GM.
+    Cada voz FM única vira um preset SF2 no PROGRAMA GM do
+    instrumento original da voz (trompete=56, baixo synth=38,
+    lead square=80...), com o BANCO como variante da voz
+    dentro daquele programa (banco 0, 1, 2... por programa).
+    Assim o MIDI exato soa certo nos dois mundos: com o SF2
+    carregado, banco+programa selecionam o patch YM2612
+    original; sem o SF2, num player GM comum o programa já é
+    o instrumento original (o banco de variante cai no timbre
+    GM daquele programa) — nunca piano.
+
+    O esquema anterior (presets sequenciais em banco 0,
+    programa 0, 1, 2...) fazia o MIDI exato soar só pianos e
+    pianos elétricos em qualquer player sem o SF2 carregado,
+    porque programa 0-7 em GM é a família dos pianos
+    (veredito do Athrio, 29/12/2026). Bateria vai no banco
+    128 (preset de percussão), teclas GM.
     """
 
     def __init__(self, nome='MD2MIDI instrumentos exatos'):
@@ -3456,18 +3483,22 @@ class BancoExato:
         self.drums = {}         # tecla -> dict(nome, amostras, taxa, origem)
 
     def _novo_preset(self, preset):
-        idx = len(self.presets)
-        preset['banco'] = idx // 128
-        preset['programa'] = idx % 128
+        prog = preset['programa_gm'] & 0x7F
+        variante = sum(1 for p in self.presets
+                       if p['programa'] == prog)
+        preset['banco'] = variante
+        preset['programa'] = prog
         self.presets.append(preset)
         return preset['banco'], preset['programa']
 
     def registrar_fm(self, patch, programa_gm, nome,
                      pitch_min=None, pitch_max=None):
-        # chave só pelo patch: mesmo patch com GM diferente
-        # (função do canal) é o mesmo preset (115 duplicados
-        # na auditoria); o GM por voz fica no MIDI GM/auditoria
-        chave = ('fm', _patch_chave(patch))
+        # chave = patch + programa GM: o mesmo patch em função
+        # diferente (metais na melodia, piano elétrico na
+        # harmonia) é preset separado em cada programa GM, p/
+        # o fallback sem SF2 cair no instrumento certo daquela
+        # função (antes dedup só por patch guardava o 1º GM)
+        chave = ('fm', _patch_chave(patch), programa_gm)
         if chave in self._por_chave:
             p = self._por_chave[chave]
             if pitch_min is not None:
@@ -3489,7 +3520,7 @@ class BancoExato:
 
     def registrar_psg(self, programa_gm=80, nome='PSG quadrada',
                       pitch_min=None, pitch_max=None):
-        chave = ('psg',)
+        chave = ('psg', programa_gm)
         if chave in self._por_chave:
             p = self._por_chave[chave]
             if pitch_min is not None:
@@ -3572,11 +3603,10 @@ class BancoExato:
                               _release_timecents(p),
                               p['tipo'], env_sf2))
             # nome de preset (20 chars): canal/voz/GM no
-            # início, programa SF2 no fim — dá p/ identificar
-            # a voz numa DAW (antes truncava no título)
-            nome_preset = ('%s p%03d' % (
-                p['nome'], p['programa']
-                + 128 * p['banco']))[:20]
+            # início, banco variante no fim — dá p/ identificar
+            # a voz e o instrumento numa DAW
+            nome_preset = ('%s b%d' % (p['nome'],
+                                       p['banco']))[:20]
             instrumentos.append((nome_preset, zonas))
             presets_sf.append((nome_preset, p['banco'],
                                p['programa'], len(instrumentos) - 1))
@@ -3615,9 +3645,8 @@ class BancoExato:
                 continue
             nome_arq = re.sub(r'[^A-Za-z0-9_.-]+', '-',
                               p['nome']).strip('-') or 'voz'
-            nome_arq = 'prog%03d-gm%03d-%s.opm' % (
-                p['programa'] + 128 * p['banco'],
-                p['programa_gm'], nome_arq)
+            nome_arq = 'gm%03d-banco%d-%s.opm' % (
+                p['programa_gm'], p['banco'], nome_arq)
             with open(os.path.join(pasta, nome_arq), 'w',
                       encoding='utf-8') as f:
                 f.write(_opm_texto(p['nome'], p['patch']))
@@ -3647,6 +3676,17 @@ def _chunk_sf2(tag, dados):
 
 def _lista_sf2(tipo, dados):
     return _chunk_sf2(b'LIST', tipo + dados)
+
+
+def _texto_sf2(texto):
+    """Texto INFO do SF2 terminado em \0 e com tamanho PAR:
+    chunk ímpar faz leitores estritos (libinstpatch) recusarem
+    o SF2 inteiro — 28/53 SF2 do pacote Sonic tinham INAM
+    ímpar conforme o título da música."""
+    dados = texto.encode()[:254] + b'\0'
+    if len(dados) % 2:
+        dados += b'\0'
+    return dados
 
 
 def _escrever_sf2(caminho, nome, amostras, instrumentos, presets):
@@ -3731,16 +3771,16 @@ def _escrever_sf2(caminho, nome, amostras, instrumentos, presets):
     info = b''.join([
         _chunk_sf2(b'ifil', struct.pack('<HH', 2, 1)),
         _chunk_sf2(b'isng', b'MD2MIDI\0'),
-        _chunk_sf2(b'INAM', nome.encode()[:255] + b'\0'),
-        _chunk_sf2(b'IENG', AUTOR.encode() + b'\0'),
-        _chunk_sf2(b'ICMT', ('Instrumentos exatos extraídos da '
+        _chunk_sf2(b'INAM', _texto_sf2(nome)),
+        _chunk_sf2(b'IENG', _texto_sf2(AUTOR)),
+        _chunk_sf2(b'ICMT', _texto_sf2(
+                             'Instrumentos exatos extraídos da '
                              'fonte pelo MD2MIDI: patches FM '
                              'originais renderizados, PSG e '
-                             'bateria. Presets sequenciais em '
-                             'banco 0 (programa 0, 1, 2...), na '
-                             'ordem das vozes do MIDI exato.'
-                             ).encode()
-                   + b'\0'),
+                             'bateria. Cada preset fica no '
+                             'programa GM do instrumento '
+                             'original da voz, banco = variante '
+                             'da voz naquele programa.')),
     ])
     pdta = b''.join([
         _chunk_sf2(b'phdr', bytes(phdr)),
@@ -4161,13 +4201,16 @@ def converter(entrada, saida, titulo=None, bpm_forcado=None,
         notas_total=sum(len(c['notas']) for c in canais),
         perdas=dict(musica['perdas']),
         limites=[
-            ('Com o SF2 exato (presets sequenciais em banco 0, '
-             'programa 0, 1, 2...), cada voz FM soa com o patch '
-             'original renderizado (multisample por oitava; '
-             'envelope longo e pitch bend são aproximações do '
-             'sample). Sem o SF2, use o MIDI GM: o programa de '
-             'cada voz é o instrumento GM correspondente à '
-             'função e à assinatura do patch.' if exatos else
+            ('Com o SF2 exato carregado, cada voz FM soa com o '
+             'patch original renderizado (preset no programa GM '
+             'do instrumento original, banco = variante da voz; '
+             'multisample por oitava, envelope longo e pitch '
+             'bend são aproximações do sample). Sem o SF2, o '
+             'mesmo MIDI exato soa num player GM comum com o '
+             'instrumento GM original de cada voz (o programa '
+             'já é esse instrumento); o MIDI GM separado é a '
+             'versão com balanço comprimido p/ font GM comum.'
+             if exatos else
              'Sem --instrumentos-exatos, cada voz FM vira o '
              'programa GM correspondente à função e à '
              'assinatura do patch; o timbre exato vai no SF2 '
@@ -4215,7 +4258,8 @@ def main(argv=None):
                     help='não grava o auditoria.json ao lado')
     ap.add_argument('--instrumentos-exatos', action='store_true',
                     help='gera SF2 com os patches FM originais '
-                    '(presets sequenciais em banco 0), MIDI GM '
+                    '(preset no programa GM do instrumento '
+                    'original, banco = variante da voz), MIDI GM '
                     'separado (-gm.mid) e patches .opm ao lado')
     ap.add_argument('--sf2', default=None,
                     help='caminho do .sf2 exato (padrão: '

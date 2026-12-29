@@ -6,6 +6,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [Português abaixo](#português).
 
+## [0.7.0] - 2026-12-29
+
+### Fixed
+
+- **Exact MIDI no longer sounds like only pianos**: exact SF2
+  presets were sequential in bank 0 (program 0, 1, 2...), so in
+  any player without the SF2 loaded the exact MIDI fell into
+  the GM piano family (programs 0-7) — trumpet, synth bass and
+  square lead all became acoustic/electric pianos. Each preset
+  now sits at the **GM program of the voice's original
+  instrument** (trumpet 56, brass section 61, synth bass 38,
+  square lead 80, electric-piano chords 4...), with the **bank
+  as the voice variant** inside that program. With the SF2,
+  bank+program select the original YM2612 patch; without it, a
+  plain GM player already plays the original instrument.
+  Verified by rendering the exact MIDI with a plain GM font
+  (envelope correlation 0.997 with the `-gm.mid` render) and
+  with the exact SF2 (original patches selected by bank).
+  Same patch in different functions (brass melody vs
+  electric-piano harmony) is now a separate preset per GM
+  program, so the no-SF2 fallback lands on the right
+  instrument for that function.
+- **SF2 INFO text chunks are even-sized**: an odd-sized INAM
+  (depending on the song title) made strict SF2 readers reject
+  the whole font.
+- **GM mapping closer to the chip**: sustained FM harmony is
+  synth strings (50), not orchestral string ensemble (48 was
+  242/502 voices); percussive FM melody is brass/synth lead,
+  never acoustic piano; additive alg-7 harmony is drawbar
+  organ (16), not church organ. Electric piano remains only
+  where the voice really is electric piano (chords/rhythm).
+
 ## [0.6.0] - 2026-12-29
 
 ### Fixed
@@ -119,6 +151,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   symbol/macro definitions from `INCLUDE` libraries, Sonic 1
   tempo formula detection, and parameterless `$F9` pan command
   no longer stop the channel.
+
+## [0.7.0] - 2026-12-29
+
+### Corrigido
+
+- **MIDI exato não soa mais só pianos**: os presets exatos do
+  SF2 eram sequenciais em banco 0 (programa 0, 1, 2...), então
+  em qualquer player sem o SF2 carregado o MIDI exato caía na
+  família dos pianos GM (programas 0-7) — trompete, baixo
+  synth e lead square viravam pianos acústicos/elétricos. Cada
+  preset agora fica no **programa GM do instrumento original
+  da voz** (trompete 56, seção de metais 61, baixo synth 38,
+  lead square 80, acordes de piano elétrico 4...), com o
+  **banco como variante da voz** dentro daquele programa. Com
+  o SF2, banco+programa selecionam o patch YM2612 original;
+  sem o SF2, um player GM comum já toca o instrumento
+  original. Verificado renderizando o MIDI exato com font GM
+  comum (correlação de envelope 0,997 com o render do
+  `-gm.mid`) e com o SF2 exato (patches originais selecionados
+  pelo banco). O mesmo patch em funções diferentes (metais na
+  melodia, piano elétrico na harmonia) vira preset separado
+  por programa GM, para o fallback sem SF2 cair no
+  instrumento certo daquela função.
+- **Textos INFO do SF2 com tamanho par**: INAM ímpar
+  (dependendo do título da música) fazia leitores estritos de
+  SF2 recusarem o font inteiro.
+- **Mapeamento GM mais perto do chip**: harmonia FM sustentada
+  é cordas synth (50), não ensemble orquestral (48 era
+  242/502 vozes); melodia FM percussiva é metais/lead synth,
+  nunca piano acústico; harmonia aditiva alg 7 é órgão
+  Hammond (16), não órgão de igreja. Piano elétrico fica só
+  onde a voz é piano elétrico de verdade (acordes/rítmica).
 
 ## [0.6.0] - 2026-12-29
 

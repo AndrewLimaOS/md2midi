@@ -6,6 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [Português abaixo](#português).
 
+## [0.13.1] - 2026-12-30
+
+### Fixed
+
+- **Linux GUI "Illegal instruction" on old CPUs**: `requirements-gui.txt`
+  now pins `PySide6>=6.5,<6.10`. Qt 6.10+ official binaries raised the
+  CPU baseline and crash before opening on CPUs without AVX (same defect
+  reported on MID2MD, Positivo N14HV Sandy Bridge, Debian 13). The
+  `MD2MIDI-GUI-linux` release asset is built with PySide6 6.9.x (old
+  manylinux_2_28 baseline). Real-hardware confirmation is the
+  reporter's test.
+
 ## [0.13.0] - 2026-12-29
 
 ### Added
@@ -38,6 +50,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   notes 25% (100%), named preset per voice 20% (100%),
   presented-octave rules 15% (100%), stem balance 10%
   (93.7%), spectral bands 30% (79.5% average).
+
+## [0.13.1] - 2026-12-30
+
+### Corrigido
+
+- **GUI Linux "Instrução ilegal" em CPU antiga**: o
+  `requirements-gui.txt` agora fixa `PySide6>=6.5,<6.10`. Os binários
+  oficiais do Qt 6.10+ subiram a base de CPU e caem antes de abrir em
+  CPUs sem AVX (mesmo defeito relatado no MID2MD, Positivo N14HV Sandy
+  Bridge, Debian 13). O executável `MD2MIDI-GUI-linux` da release é
+  montado com PySide6 6.9.x (base antiga manylinux_2_28). A confirmação
+  em hardware real é o teste de quem relatou.
 
 ## [0.12.5] - 2026-12-29
 
